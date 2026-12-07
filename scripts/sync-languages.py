@@ -595,7 +595,7 @@ def translate_text(text, target_lang, source_lang='en'):
             )
 
             if not translation_is_safe(text, translated):
-                print(f"    Rejected translation (placeholders changed): {text[:60]}")
+                print(f"    Rejected translation (placeholders, markup or a protected term changed): {text[:60]}")
                 return None
 
             # Cache the result
@@ -703,7 +703,7 @@ def translate_batch(texts, target_lang, source_lang='en', ok_flags=None):
                 _translation_cache[cache_key] = translated
 
             if rejected:
-                print(f"    Kept English for {rejected} string(s): translation altered placeholders or markup")
+                print(f"    Rejected {rejected} translation(s) that altered placeholders, markup or a protected term")
 
         # Small delay to avoid rate limiting
         time.sleep(0.1)
