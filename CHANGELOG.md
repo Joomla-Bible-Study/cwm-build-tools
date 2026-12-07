@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.44.1] - 2026-12-07
+
 ### Fixed
 
 - **`sync-languages` translates `nb-NO`.** That's the tag Joomla's Norwegian
