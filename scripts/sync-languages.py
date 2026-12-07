@@ -406,6 +406,79 @@ PROTECTED_PATTERN = re.compile(
 PLACEHOLDER_PATTERN = re.compile(r'\{[A-Za-z0-9_]+\}')
 PRINTF_PATTERN = re.compile(r'%%|%\d+\$[A-Za-z]|%[A-Za-z]')
 
+# --- Protected terms: names that stay as written in every language ---------
+#
+# A product name sent to a translation engine as prose comes back translated:
+# "Proclaim" became "Verkünden", "Proclamar" and "Proklamer", in plugin titles
+# and in the component's own name. A project lists its names under
+# languages.protectedTerms in cwm-build.config.json; they are masked like
+# placeholders and a translation that drops one is rejected.
+#
+# Masking matches a whole word. Checking a translation matches only the start
+# of a word, so an inflected name such as Czech "Proclaimu" still counts as
+# present, and a human-declined name is never flagged as lost.
+
+PROTECTED_TERMS = []
+_MASK_PATTERN = PROTECTED_PATTERN
+_TERM_PRESENCE_PATTERN = None
+
+
+def set_protected_terms(terms):
+    """Use these names, as written, as protected terms; an empty list turns protection off."""
+    global PROTECTED_TERMS, _MASK_PATTERN, _TERM_PRESENCE_PATTERN
+
+    PROTECTED_TERMS = sorted({t.strip() for t in terms if t and t.strip()}, key=len, reverse=True)
+
+    if not PROTECTED_TERMS:
+        _MASK_PATTERN = PROTECTED_PATTERN
+        _TERM_PRESENCE_PATTERN = None
+        return
+
+    alternation = '|'.join(re.escape(t) for t in PROTECTED_TERMS)
+    # Terms first, so a name and a placeholder can never share a sentinel.
+    _MASK_PATTERN = re.compile(r'(?<!\w)(?:' + alternation + r')(?!\w)|' + PROTECTED_PATTERN.pattern)
+    _TERM_PRESENCE_PATTERN = re.compile(r'(?<!\w)(' + alternation + ')')
+
+
+def term_counts(text):
+    """How often each protected term starts a word in the text."""
+    counts = {}
+
+    if _TERM_PRESENCE_PATTERN is None:
+        return counts
+
+    for term in _TERM_PRESENCE_PATTERN.findall(text):
+        counts[term] = counts.get(term, 0) + 1
+
+    return counts
+
+
+def lost_terms(source, translated):
+    """The protected terms the source names more often than the translation does."""
+    have = term_counts(translated)
+
+    return sorted(term for term, count in term_counts(source).items() if have.get(term, 0) < count)
+
+
+def load_protected_terms(project_root, override=None):
+    """
+    The project's protected terms: a comma-separated override, or
+    languages.protectedTerms in cwm-build.config.json, or none.
+    """
+    if override is not None:
+        return [t.strip() for t in override.split(',') if t.strip()]
+
+    try:
+        with open(os.path.join(project_root, 'cwm-build.config.json'), encoding='utf-8') as f:
+            config = json.load(f)
+    except (OSError, ValueError):
+        return []
+
+    terms = (config.get('languages') or {}).get('protectedTerms') or []
+
+    return [t for t in terms if isinstance(t, str)]
+
+
 def mask_protected(text):
     """
     Replace everything that must survive translation with opaque sentinels.
@@ -421,7 +494,7 @@ def mask_protected(text):
         tokens.append(match.group(0))
         return f'ZQX{len(tokens) - 1}ZQX'
 
-    return PROTECTED_PATTERN.sub(take, text), tokens
+    return _MASK_PATTERN.sub(take, text), tokens
 
 def unmask_protected(text, tokens):
     """
@@ -472,6 +545,9 @@ def translation_is_safe(source, translated):
     if not translated.strip():
         return not source.strip()
 
+    if lost_terms(source, translated):
+        return False
+
     return translation_signature(source) == translation_signature(translated)
 
 def translate_text(text, target_lang, source_lang='en'):
@@ -484,10 +560,11 @@ def translate_text(text, target_lang, source_lang='en'):
     if not GOOGLE_API_KEY:
         return None
 
-    # Check cache first
+    # Check cache first, reusing only an entry that still passes the checks
     cache_key = get_cache_key(text, target_lang)
-    if cache_key in _translation_cache:
-        return _translation_cache[cache_key]
+    cached = _translation_cache.get(cache_key)
+    if cached is not None and translation_is_safe(text, cached):
+        return cached
 
     try:
         import urllib.request
@@ -531,13 +608,21 @@ def translate_text(text, target_lang, source_lang='en'):
 
     return None
 
-def translate_batch(texts, target_lang, source_lang='en'):
+def translate_batch(texts, target_lang, source_lang='en', ok_flags=None):
     """
     Translate multiple texts at once using Google Translate API.
     More efficient than translating one at a time.
     Returns a list of translated texts (or original if translation fails).
+
+    ok_flags, when given, is filled with one boolean per text: True for a
+    translation that passed translation_is_safe(), from the engine or the
+    cache, and False for a fallback to the source. A correct translation can
+    equal the source ("System - Proclaim"), so the text alone can't tell.
     """
     global _translation_cache
+
+    if ok_flags is not None:
+        ok_flags[:] = [False] * len(texts)
 
     if not GOOGLE_API_KEY or not texts:
         return texts
@@ -548,9 +633,13 @@ def translate_batch(texts, target_lang, source_lang='en'):
     uncached_texts = []
 
     for i, text in enumerate(texts):
-        cache_key = get_cache_key(text, target_lang)
-        if cache_key in _translation_cache:
-            results[i] = _translation_cache[cache_key]
+        cached = _translation_cache.get(get_cache_key(text, target_lang))
+        # A cached translation is reused only while it still passes the checks:
+        # one cached before a name was protected may have translated the name.
+        if cached is not None and translation_is_safe(text, cached):
+            results[i] = cached
+            if ok_flags is not None:
+                ok_flags[i] = True
         else:
             uncached_indices.append(i)
             uncached_texts.append(text)
@@ -607,6 +696,8 @@ def translate_batch(texts, target_lang, source_lang='en'):
                     continue
 
                 results[original_idx] = translated
+                if ok_flags is not None:
+                    ok_flags[original_idx] = True
                 # Cache the result
                 cache_key = get_cache_key(source, target_lang)
                 _translation_cache[cache_key] = translated
@@ -1097,6 +1188,130 @@ def discover_project_locales(root_dir):
     return sorted(LANG_CODE_MAP.keys())
 
 
+def walk_skip_dirs(root_dir):
+    """
+    Directory names a walk of the project never enters: dependencies, git, and
+    each submodule, which keeps its own language sync.
+    """
+    skip_dirs = {'vendor', 'node_modules', '.git'}
+
+    gitmodules = os.path.join(root_dir, '.gitmodules')
+    if os.path.exists(gitmodules):
+        with open(gitmodules) as f:
+            for line in f:
+                m = re.match(r'\s*path\s*=\s*(.+)', line)
+                if m:
+                    # Add the leaf directory name (e.g., 'lib_cwmscripture' from 'libraries/lib_cwmscripture')
+                    skip_dirs.add(os.path.basename(m.group(1).strip()))
+
+    return skip_dirs
+
+
+def translation_pairs(root_dir):
+    """
+    Each (en-GB file, translation, tag) under the project, for translations that
+    exist. Walks as scan_and_process() does, and also skips build/dist, whose
+    copies are build output.
+    """
+    skip_dirs = walk_skip_dirs(root_dir)
+    dist = os.path.join(root_dir, 'build', 'dist')
+
+    for dirpath, dirnames, _ in os.walk(root_dir):
+        dirnames[:] = sorted(d for d in dirnames if d not in skip_dirs and os.path.join(dirpath, d) != dist)
+
+        en_gb = os.path.join(dirpath, 'language', 'en-GB')
+        if 'language' not in dirnames or not os.path.isdir(en_gb):
+            continue
+
+        lang_path = os.path.join(dirpath, 'language')
+
+        for name in sorted(os.listdir(en_gb)):
+            if not name.endswith('.ini'):
+                continue
+
+            prefixed = name.startswith('en-GB.')
+            stem = name[6:] if prefixed else name
+
+            for tag in sorted(get_language_dirs(lang_path)):
+                if tag == 'en-GB':
+                    continue
+
+                target = os.path.join(lang_path, tag, f'{tag}.{stem}' if prefixed else stem)
+                if os.path.exists(target):
+                    yield os.path.join(en_gb, name), target, tag
+
+
+INI_VALUE_LINE = re.compile(r'^(\s*[^=;]+?\s*=\s*)"(.*)"(\s*)$')
+
+
+def repair_lost_terms(root_dir, write):
+    """
+    Find the translations that dropped a protected term their en-GB source
+    names, and with write, re-translate just those.
+
+    Nothing else changes: no other key or line, no file or folder created, no
+    replacements, and not the source cache. A result is written only when it
+    passed translation_is_safe(), even if it equals the English ("System -
+    Proclaim"); a fallback never is.
+
+    Returns (found, repaired, unrepaired), the last a list of "file: KEY" lines.
+    """
+    found = 0
+    repaired = 0
+    unrepaired = []
+
+    for source_file, target_file, tag in translation_pairs(root_dir):
+        _, source_map, _ = parse_ini_file(source_file)
+        lines, target_map, line_of = parse_ini_file(target_file)
+        rel = os.path.relpath(target_file, root_dir)
+
+        lost = [k for k in target_map if k in source_map and lost_terms(source_map[k], target_map[k])]
+
+        if not lost:
+            continue
+
+        found += len(lost)
+
+        if not write:
+            for key in lost:
+                print(f'  {rel}: {key}="{target_map[key]}"  (lost: {", ".join(lost_terms(source_map[key], target_map[key]))})')
+            continue
+
+        google_lang = LANG_CODE_MAP.get(tag)
+
+        # Joomla's "_QQ_" stands for a double quote; an engine would mangle it.
+        todo = [k for k in lost if google_lang and '_QQ_' not in source_map[k]]
+        unrepaired.extend(f'{rel}: {k}' for k in lost if k not in todo)
+
+        results, flags = [], []
+
+        for i in range(0, len(todo), 100):
+            batch_flags = []
+            results.extend(translate_batch([source_map[k] for k in todo[i:i + 100]], google_lang, 'en', batch_flags))
+            flags.extend(batch_flags)
+
+        fixed = 0
+
+        for key, value, ok in zip(todo, results, flags):
+            match = INI_VALUE_LINE.match(lines[line_of[key]])
+
+            if not ok or '"' in value or match is None:
+                unrepaired.append(f'{rel}: {key}')
+                continue
+
+            lines[line_of[key]] = f'{match.group(1)}"{value}"{match.group(3)}'
+            fixed += 1
+
+        if fixed:
+            with open(target_file, 'w', encoding='utf-8') as f:
+                f.writelines(lines)
+
+        repaired += fixed
+        print(f'  {rel}: repaired {fixed} of {len(lost)}')
+
+    return found, repaired, unrepaired
+
+
 def scan_and_process(root_dir):
     """
     Recursively scans for 'language' directories and processes them.
@@ -1107,18 +1322,7 @@ def scan_and_process(root_dir):
     known_locales = discover_project_locales(root_dir)
     print(f"Project locales: {', '.join(known_locales)}")
 
-    # Always skip these directories
-    skip_dirs = {'vendor', 'node_modules', '.git'}
-
-    # Also skip git submodule directories (they have their own language sync)
-    gitmodules = os.path.join(root_dir, '.gitmodules')
-    if os.path.exists(gitmodules):
-        with open(gitmodules) as f:
-            for line in f:
-                m = re.match(r'\s*path\s*=\s*(.+)', line)
-                if m:
-                    # Add the leaf directory name (e.g., 'lib_cwmscripture' from 'libraries/lib_cwmscripture')
-                    skip_dirs.add(os.path.basename(m.group(1).strip()))
+    skip_dirs = walk_skip_dirs(root_dir)
 
     for dirpath, dirnames, filenames in os.walk(root_dir):
         # Modify dirnames in-place to skip ignored directories
@@ -1184,6 +1388,15 @@ Usage:
 Options:
     --force     Force re-translation of all keys, ignoring existing translations.
                 Useful when source (en-GB) values have changed significantly.
+    --report-lost-terms
+                List the translated values that dropped a protected term their
+                en-GB source names. Changes nothing and needs no API key.
+    --only-lost-terms
+                Re-translate just those values, with the terms protected, and
+                change nothing else. Exits 2 if any value couldn't be repaired.
+    --protected-terms=A,B
+                Use these protected terms instead of languages.protectedTerms
+                in cwm-build.config.json.
 
 API Key Options (in priority order):
     1. GOOGLE_TRANSLATE_API_KEY env var
@@ -1202,8 +1415,56 @@ Environment Variables:
         FORCE_RETRANSLATE = True
         sys.argv.remove('--force')
 
+    terms_override = None
+    for _i, _a in enumerate(sys.argv):
+        if _a.startswith('--protected-terms='):
+            terms_override = _a.split('=', 1)[1]
+            del sys.argv[_i]
+            break
+
+    set_protected_terms(load_protected_terms(project_root, terms_override))
+
+    if PROTECTED_TERMS:
+        print(f"Protected terms: {', '.join(PROTECTED_TERMS)}")
+
+    # Report needs no API key, so it never reaches 1Password.
+    if '--report-lost-terms' in sys.argv:
+        if not PROTECTED_TERMS:
+            print("No protected terms: set languages.protectedTerms in cwm-build.config.json, or pass --protected-terms=A,B")
+            sys.exit(1)
+
+        found, _, _ = repair_lost_terms(project_root, write=False)
+        print(f"\n{found} translated value(s) dropped a protected term.")
+        sys.exit(0)
+
+    only_lost_terms = '--only-lost-terms' in sys.argv
+
+    if only_lost_terms and not PROTECTED_TERMS:
+        print("No protected terms: set languages.protectedTerms in cwm-build.config.json, or pass --protected-terms=A,B")
+        sys.exit(1)
+
     # Load API key
     GOOGLE_API_KEY, API_KEY_SOURCE = get_api_key()
+
+    if only_lost_terms:
+        if not GOOGLE_API_KEY:
+            print("--only-lost-terms needs the translation API key; nothing was changed.")
+            sys.exit(1)
+
+        load_translation_cache()
+        found, repaired, unrepaired = repair_lost_terms(project_root, write=True)
+        # The source cache is left alone: recording en-GB as seen here would hide
+        # changed strings from the next full sync.
+        save_translation_cache()
+        print(f"\nRepaired {repaired} of {found} value(s) that dropped a protected term.")
+
+        if unrepaired:
+            print("Left as they were (translation rejected or unavailable):")
+            for line in unrepaired:
+                print(f"  {line}")
+            sys.exit(2)
+
+        sys.exit(0)
 
     print(f"Scanning project from {project_root}...")
     print(f"Mode: {'Sync all keys' if SYNC_ALL_KEYS else 'Prune untranslated keys'}")

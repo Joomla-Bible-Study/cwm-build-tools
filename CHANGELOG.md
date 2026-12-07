@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **`sync-languages` keeps product names as written.** List them under
+  `languages.protectedTerms` in `cwm-build.config.json`:
+
+  ```json
+  "languages": { "protectedTerms": ["Proclaim", "CWM", "Scripture Links"] }
+  ```
+
+  Each term is masked like a placeholder before translation, and a
+  translation that drops one is rejected and left in English. Machine
+  translation had renamed Proclaim to "Verkündet", "Proclamar" and
+  "Proklamer", in plugin titles and in the component's own name.
+  - **Matching:** a term is masked only as a whole word. A translation still
+    counts as naming it when the word carries an ending, such as Czech
+    "Proclaimu", so a declined name is never treated as lost.
+  - **The cache:** a cached translation is reused only if it still passes these
+    checks. One cached before a term was protected is translated again.
+- **`--report-lost-terms`** lists the translations that dropped a protected term
+  their `en-GB` source names. It changes nothing and needs no API key.
+- **`--only-lost-terms`** re-translates just those values, and changes nothing
+  else.
+  - **What stays untouched:** every other key and line, the file and folder
+    layout, the replacement rules, the source cache, and `build/dist`.
+  - **What gets written:** a translation that passed every check, even one
+    identical to the English, such as "System - Proclaim". A fallback never
+    is.
+  - **When it fails:** without an API key it changes nothing and exits 1. It
+    exits 2 and names each value it couldn't repair.
+- **`--protected-terms=A,B`** overrides the configured terms for one run.
+
 ## [1.44.1] - 2026-12-07
 
 ### Fixed

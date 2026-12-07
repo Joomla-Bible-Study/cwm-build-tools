@@ -12,6 +12,7 @@ Stdlib unittest, no dependencies:
 """
 
 import importlib.util
+import json
 import os
 import unittest
 
@@ -236,6 +237,233 @@ class LangCodeMapTest(unittest.TestCase):
     def test_legacy_norwegian_tag_still_translates(self):
         """Projects still shipping no-NO keep their Norwegian syncing until they move."""
         self.assertEqual('no', sync.LANG_CODE_MAP.get('no-NO'))
+
+
+
+class _EchoEngine:
+    """
+    Stands in for the translation endpoint: answers each request with the
+    masked text it was sent, so a translation equals its source once unmasked.
+    """
+
+    def __init__(self, fail=False):
+        self.fail = fail
+        self.calls = 0
+
+    def __call__(self, request, timeout=None):
+        import io
+        import urllib.parse
+
+        self.calls += 1
+
+        if self.fail:
+            raise OSError('engine unavailable')
+
+        sent = urllib.parse.parse_qs(request.data.decode('utf-8'))['q']
+        body = json.dumps({'data': {'translations': [{'translatedText': q} for q in sent]}}).encode('utf-8')
+
+        class _Response(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        return _Response(body)
+
+
+class ProtectedTermsTest(unittest.TestCase):
+    """
+    Product names are masked like placeholders, and a translation that drops
+    one is rejected. Seen in Proclaim: "System - Proclamar", "Aufgaben -
+    Verkündet", and the component itself as "CWM-Proklamer".
+    """
+
+    def setUp(self):
+        sync.set_protected_terms(['Proclaim', 'CWM', 'Scripture Links'])
+
+    def tearDown(self):
+        sync.set_protected_terms([])
+
+    def test_a_term_is_masked_like_a_placeholder(self):
+        masked, tokens = sync.mask_protected('System - Proclaim {count}')
+
+        self.assertNotIn('Proclaim', masked)
+        self.assertEqual(['Proclaim', '{count}'], tokens)
+
+    def test_a_term_inside_another_word_is_not_masked(self):
+        masked, tokens = sync.mask_protected('Proclaimed loudly')
+
+        self.assertEqual('Proclaimed loudly', masked)
+        self.assertEqual([], tokens)
+
+    def test_a_translation_that_drops_a_term_is_rejected(self):
+        self.assertFalse(sync.translation_is_safe('System - Proclaim', 'Sistema - Proclamar'))
+        self.assertEqual(['Proclaim'], sync.lost_terms('System - Proclaim', 'Sistema - Proclamar'))
+
+    def test_an_inflected_term_counts_as_present(self):
+        """Czech declines the name; a human-declined name must never be flagged."""
+        self.assertEqual([], sync.lost_terms('Proclaim settings', 'Nastavení Proclaimu'))
+        self.assertTrue(sync.translation_is_safe('Proclaim settings', 'Nastavení Proclaimu'))
+
+    def test_a_two_word_term_is_protected_whole(self):
+        masked, tokens = sync.mask_protected('Content - Scripture Links')
+
+        self.assertEqual(['Scripture Links'], tokens)
+        self.assertEqual(['Scripture Links'], sync.lost_terms('Content - Scripture Links', 'Obsah - Odkazy'))
+
+    def test_without_terms_nothing_is_masked_or_flagged(self):
+        sync.set_protected_terms([])
+
+        self.assertEqual(('System - Proclaim', []), sync.mask_protected('System - Proclaim'))
+        self.assertEqual([], sync.lost_terms('System - Proclaim', 'Sistema - Proclamar'))
+
+    def test_terms_load_from_config_or_override(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as root:
+            with open(os.path.join(root, 'cwm-build.config.json'), 'w', encoding='utf-8') as f:
+                json.dump({'languages': {'protectedTerms': ['Proclaim', 'CWM']}}, f)
+
+            self.assertEqual(['Proclaim', 'CWM'], sync.load_protected_terms(root))
+            self.assertEqual(['A', 'B C'], sync.load_protected_terms(root, 'A,B C'))
+
+        self.assertEqual([], sync.load_protected_terms('/nonexistent'))
+
+
+class TranslationCacheTest(unittest.TestCase):
+    """
+    The cache is keyed by the English text, so an entry written before a name
+    was protected still holds the translated name. It must not be reused.
+    """
+
+    def setUp(self):
+        sync.set_protected_terms(['Proclaim'])
+        self._key, sync.GOOGLE_API_KEY = sync.GOOGLE_API_KEY, 'test-key'
+        self._cache, sync._translation_cache = sync._translation_cache, {}
+
+    def tearDown(self):
+        sync.set_protected_terms([])
+        sync.GOOGLE_API_KEY = self._key
+        sync._translation_cache = self._cache
+
+    def test_a_cached_translation_that_dropped_a_term_is_not_reused(self):
+        from unittest import mock
+
+        sync._translation_cache[sync.get_cache_key('System - Proclaim', 'es')] = 'Sistema - Proclamar'
+        engine = _EchoEngine()
+        flags = []
+
+        with mock.patch('urllib.request.urlopen', engine), mock.patch('time.sleep'):
+            result = sync.translate_batch(['System - Proclaim'], 'es', 'en', flags)
+
+        self.assertEqual(['System - Proclaim'], result)
+        self.assertEqual([True], flags, 'A validated result that equals the English is still a result.')
+        self.assertEqual(1, engine.calls)
+
+    def test_a_fallback_is_flagged(self):
+        from unittest import mock
+
+        flags = []
+
+        with mock.patch('urllib.request.urlopen', _EchoEngine(fail=True)), mock.patch('time.sleep'):
+            result = sync.translate_batch(['System - Proclaim'], 'es', 'en', flags)
+
+        self.assertEqual(['System - Proclaim'], result)
+        self.assertEqual([False], flags)
+
+
+class RepairLostTermsTest(unittest.TestCase):
+    """
+    --only-lost-terms re-translates the values that dropped a protected term,
+    writes a validated result even when it equals the English, and changes
+    nothing else in the project.
+    """
+
+    SOURCE = 'SERIES_TITLE="Series"\nPLG_TITLE="System - Proclaim"\nGREETING="Hello"\n'
+    TARGET = '; header kept\nSERIES_TITLE = "Serie"\nPLG_TITLE = "System - Verkünden"\nGREETING="Hallo"\nOBSOLETE="x"\n'
+
+    def setUp(self):
+        import tempfile
+
+        sync.set_protected_terms(['Proclaim'])
+        self._key, sync.GOOGLE_API_KEY = sync.GOOGLE_API_KEY, 'test-key'
+        self._cache, sync._translation_cache = sync._translation_cache, {}
+        self._sources, sync._source_cache = sync._source_cache, {}
+
+        self.root = tempfile.mkdtemp()
+        lang = os.path.join(self.root, 'plugin', 'language')
+
+        for tag, name, text in (('en-GB', 'en-GB.plg_x.ini', self.SOURCE), ('de-DE', 'de-DE.plg_x.ini', self.TARGET)):
+            os.makedirs(os.path.join(lang, tag))
+            with open(os.path.join(lang, tag, name), 'w', encoding='utf-8') as f:
+                f.write(text)
+
+        # Build output is never touched.
+        os.makedirs(os.path.join(self.root, 'build', 'dist', 'language', 'en-GB'))
+        os.makedirs(os.path.join(self.root, 'build', 'dist', 'language', 'de-DE'))
+        with open(os.path.join(self.root, 'build', 'dist', 'language', 'en-GB', 'en-GB.x.ini'), 'w', encoding='utf-8') as f:
+            f.write('A="Proclaim"\n')
+        with open(os.path.join(self.root, 'build', 'dist', 'language', 'de-DE', 'de-DE.x.ini'), 'w', encoding='utf-8') as f:
+            f.write('A="Verkünden"\n')
+
+    def tearDown(self):
+        import shutil
+
+        shutil.rmtree(self.root)
+        sync.set_protected_terms([])
+        sync.GOOGLE_API_KEY = self._key
+        sync._translation_cache = self._cache
+        sync._source_cache = self._sources
+
+    def _snapshot(self):
+        files = {}
+
+        for dirpath, _, names in os.walk(self.root):
+            for name in names:
+                path = os.path.join(dirpath, name)
+                with open(path, encoding='utf-8') as f:
+                    files[os.path.relpath(path, self.root)] = f.read()
+
+        return files
+
+    def test_report_changes_nothing(self):
+        before = self._snapshot()
+
+        found, repaired, unrepaired = sync.repair_lost_terms(self.root, write=False)
+
+        self.assertEqual((1, 0, []), (found, repaired, unrepaired))
+        self.assertEqual(before, self._snapshot())
+
+    def test_only_the_lost_term_is_rewritten(self):
+        from unittest import mock
+
+        before = self._snapshot()
+
+        with mock.patch('urllib.request.urlopen', _EchoEngine()), mock.patch('time.sleep'):
+            found, repaired, unrepaired = sync.repair_lost_terms(self.root, write=True)
+
+        after = self._snapshot()
+        target = os.path.join('plugin', 'language', 'de-DE', 'de-DE.plg_x.ini')
+
+        self.assertEqual((1, 1, []), (found, repaired, unrepaired))
+        self.assertEqual(self.TARGET.replace('System - Verkünden', 'System - Proclaim'), after[target],
+                         'Only the value changes; the spacing, the header, the obsolete key and every other line stay.')
+        self.assertEqual({k: v for k, v in before.items() if k != target}, {k: v for k, v in after.items() if k != target},
+                         'No other file changes, and none is created.')
+        self.assertEqual({}, sync._source_cache, 'The source cache is left alone.')
+
+    def test_a_fallback_is_never_written(self):
+        from unittest import mock
+
+        before = self._snapshot()
+
+        with mock.patch('urllib.request.urlopen', _EchoEngine(fail=True)), mock.patch('time.sleep'):
+            found, repaired, unrepaired = sync.repair_lost_terms(self.root, write=True)
+
+        self.assertEqual((1, 0), (found, repaired))
+        self.assertEqual([os.path.join('plugin', 'language', 'de-DE', 'de-DE.plg_x.ini') + ': PLG_TITLE'], unrepaired)
+        self.assertEqual(before, self._snapshot())
 
 
 if __name__ == '__main__':

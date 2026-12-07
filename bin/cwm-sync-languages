@@ -34,7 +34,9 @@ WHAT IT DOES
 
   Translations are checked before they are accepted: placeholders, format
   specifiers and HTML tags must survive intact, because a translated
-  placeholder never substitutes at runtime.
+  placeholder never substitutes at runtime. So must every protected term:
+  the names listed under languages.protectedTerms in cwm-build.config.json,
+  which stay as written in every language.
 
 PREREQUISITES
   - python3
@@ -47,6 +49,11 @@ USAGE
 
 OPTIONS
   --force                  Re-translate keys that already have a translation.
+  --report-lost-terms      List translations that dropped a protected term.
+                           Changes nothing and needs no API key.
+  --only-lost-terms        Re-translate just those, and change nothing else.
+                           Exits 2 if any couldn't be repaired.
+  --protected-terms=A,B    Use these terms instead of the config's.
   --project-root <path>    Operate on another project. Defaults to $PWD.
   -h, --help               This text.
 CWM_HELP
