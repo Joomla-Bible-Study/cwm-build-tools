@@ -381,7 +381,7 @@ class RepairLostTermsTest(unittest.TestCase):
     """
 
     SOURCE = 'SERIES_TITLE="Series"\nPLG_TITLE="System - Proclaim"\nGREETING="Hello"\n'
-    TARGET = '; header kept\nSERIES_TITLE = "Serie"\nPLG_TITLE = "System - Verkünden"\nGREETING="Hallo"\nOBSOLETE="x"\n'
+    TARGET = '; header kept\nSERIES_TITLE = "Reihe"\nPLG_TITLE = "System - Verkünden"\nGREETING="Hallo"\nOBSOLETE="x"\n'
 
     def setUp(self):
         import tempfile
