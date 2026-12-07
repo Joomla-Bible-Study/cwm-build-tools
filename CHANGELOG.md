@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **`sync-languages` translates `nb-NO`.** That's the tag Joomla's Norwegian
+  (Bokmål) pack installs. A key missing from a folder whose tag isn't in
+  `LANG_CODE_MAP` is copied in English, so a project that moved Norwegian
+  from `no-NO` to `nb-NO` would have had every new string land untranslated.
+  `no-NO` stays mapped while projects still ship it, though no Joomla pack
+  uses that tag and sites never load it.
+
 ## [1.44.0] - 2026-11-18
 
 ### Added

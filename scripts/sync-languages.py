@@ -258,6 +258,9 @@ LANG_CODE_MAP = {
     'es-ES': 'es',
     'nl-NL': 'nl',
     'hu-HU': 'hu',
+    # nb-NO is Joomla's Norwegian (Bokmål) tag. no-NO matches no Joomla pack, so
+    # sites never load it; it stays mapped while some projects still ship it.
+    'nb-NO': 'no',
     'no-NO': 'no',
     'cs-CZ': 'cs',
     'fr-FR': 'fr',
