@@ -222,5 +222,21 @@ class RealWorldRegressionTest(unittest.TestCase):
                 self.assertTrue(sync.translation_is_safe(source, restored))
 
 
+class LangCodeMapTest(unittest.TestCase):
+    """
+    sync_keys() translates a missing key only when the folder's tag is in
+    LANG_CODE_MAP. For any other tag it copies the en-GB text in, so a gap
+    here fills a translation with English without a word of warning.
+    """
+
+    def test_joomla_norwegian_tag_translates_to_norwegian(self):
+        """nb-NO is the tag Joomla's Norwegian (Bokmål) pack installs."""
+        self.assertEqual('no', sync.LANG_CODE_MAP.get('nb-NO'))
+
+    def test_legacy_norwegian_tag_still_translates(self):
+        """Projects still shipping no-NO keep their Norwegian syncing until they move."""
+        self.assertEqual('no', sync.LANG_CODE_MAP.get('no-NO'))
+
+
 if __name__ == '__main__':
     unittest.main()
