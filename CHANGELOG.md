@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.46.0] - 2026-12-08
+
 ### Added
 
 - **`ars.timezone`: the time zone ARS reads dates in.** Set it to the Joomla
