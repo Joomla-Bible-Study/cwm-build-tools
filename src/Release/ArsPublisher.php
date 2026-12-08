@@ -106,14 +106,64 @@ final class ArsPublisher
      */
     private const PAGE_LIMIT = 200;
 
+    /**
+     * Release fields that ARS reads in the API user's time zone.
+     *
+     * release.xml declares both as calendar fields with `filter="user_utc"`, so
+     * a bare datetime sent through the API is read as the token user's local
+     * time and stored in UTC. Records here hold UTC, as ARS stores and returns
+     * them, and {@see inUserTime()} converts them on the way out.
+     */
+    private const USER_TIME_FIELDS = ['created', 'modified'];
+
     private readonly string $apiBase;
 
+    /**
+     * @param string             $endpoint     The ARS site's base URL.
+     * @param string             $apiToken     A Joomla API token.
+     * @param HttpTransport      $http         The transport requests go through.
+     * @param \DateTimeZone|null $userTimezone The token user's time zone, which
+     *                                         ARS reads dates in. Null sends them
+     *                                         as UTC, which is right only when
+     *                                         that user's zone is UTC; see
+     *                                         {@see userTimezone()}.
+     */
     public function __construct(
         string $endpoint,
         private readonly string $apiToken,
         private readonly HttpTransport $http,
+        private readonly ?\DateTimeZone $userTimezone = null,
     ) {
         $this->apiBase = rtrim($endpoint, '/') . '/api/index.php/v1/ars';
+    }
+
+    /**
+     * The API token user's time zone, from `ars.timezone`.
+     *
+     * Only an IANA name is accepted. PHP also parses a fixed offset such as
+     * `-06:00` or an abbreviation such as `CST`, but neither follows daylight
+     * saving, so every date would be an hour off for half the year.
+     *
+     * @param  mixed $name The configured value; null or '' when it is not set.
+     *
+     * @return \DateTimeZone|null Null when the setting is absent.
+     */
+    public static function userTimezone(mixed $name): ?\DateTimeZone
+    {
+        if ($name === null || $name === '') {
+            return null;
+        }
+
+        if (!\is_string($name) || !\in_array($name, \DateTimeZone::listIdentifiers(), true)) {
+            throw new \InvalidArgumentException(sprintf(
+                'ars.timezone must be an IANA time zone name such as "America/Chicago" or "UTC" (got %s). '
+                . 'A fixed offset or an abbreviation does not follow daylight saving, so release dates '
+                . 'would be an hour off for half the year.',
+                var_export($name, true)
+            ));
+        }
+
+        return new \DateTimeZone($name);
     }
 
     /**
@@ -181,14 +231,14 @@ final class ArsPublisher
             // ReleaseTable::check() is a full-record check; PATCHing a subset
             // is how fields get reset to defaults. The caller passes the whole
             // record, and `id` goes with it so the body agrees with the route.
-            $this->send('PATCH', "/releases/{$existingId}", ['id' => $existingId] + $release);
+            $this->send('PATCH', "/releases/{$existingId}", $this->inUserTime(['id' => $existingId] + $release));
 
             return ['id' => $existingId, 'created' => false];
         }
 
         $release['ordering'] ??= $this->orderingForNewest($categoryId);
 
-        $response = $this->send('POST', '/releases', $release);
+        $response = $this->send('POST', '/releases', $this->inUserTime($release));
 
         return ['id' => $this->idFromWriteResponse($response, 'release'), 'created' => true];
     }
@@ -286,6 +336,11 @@ final class ArsPublisher
      * HTML, but it is a write to a live download page and the reason `$apply`
      * defaults to false.
      *
+     * The record also carries the release's `created` and `modified`, which ARS
+     * reads in the API user's time zone. Applying therefore needs that zone:
+     * sent as UTC, every date would move by the user's offset on every run, and
+     * `created` is what the next run sorts by.
+     *
      * Note the record sent back is what the API returns, and the API does not
      * expose a release's tags. A release that has tags may lose them. ARS gained
      * tags in 7.4 and CWM has never set any, so this is a caveat rather than a
@@ -306,6 +361,14 @@ final class ArsPublisher
             );
         }
 
+        if ($apply && $this->userTimezone === null) {
+            throw new \LogicException(
+                'Refusing to apply without the API user\'s time zone (ars.timezone). Each write sends a release\'s '
+                . 'dates back, and ARS reads them in that user\'s time zone, so every run would shift every date by '
+                . 'that user\'s UTC offset. Set ars.timezone, to "UTC" if that is the user\'s zone.'
+            );
+        }
+
         $rows = $this->categoryReleases($categoryId);
 
         usort($rows, static function (array $a, array $b): int {
@@ -321,6 +384,7 @@ final class ArsPublisher
         });
 
         $changes = [];
+        $writes  = [];
 
         foreach (array_values($rows) as $index => $row) {
             $attributes = $row['attributes'] ?? [];
@@ -341,8 +405,13 @@ final class ArsPublisher
             if ($apply) {
                 $attributes['ordering'] = $target;
 
-                $this->send('PATCH', '/releases/' . (int) $attributes['id'], $attributes);
+                // Converted, and so checked, before the first write goes out.
+                $writes[(int) $attributes['id']] = $this->inUserTime($attributes);
             }
+        }
+
+        foreach ($writes as $id => $record) {
+            $this->send('PATCH', '/releases/' . $id, $record);
         }
 
         return ['stride' => $stride, 'applied' => $apply, 'changes' => $changes];
@@ -665,6 +734,55 @@ final class ArsPublisher
         $rows = array_values(array_filter($decoded['data'], is_array(...)));
 
         return $rows;
+    }
+
+    /**
+     * Express a release's dates in the API user's time zone.
+     *
+     * ARS reads a bare datetime sent through the API as the token user's local
+     * time and stores it in UTC, so a UTC value sent as-is would land shifted
+     * by that user's offset. With no zone configured, values go out unchanged.
+     *
+     * Only a "Y-m-d H:i:s" value is converted; an empty or zero date passes
+     * through. Anything else is refused rather than sent, because ARS would
+     * shift it without a word. One UTC hour a year, the one a fall-back
+     * repeats in local time, may still be stored an hour off: that local time
+     * occurs twice, and ARS has to pick one.
+     *
+     * @param  array<string, mixed> $record A release, its dates in UTC.
+     *
+     * @return array<string, mixed>
+     */
+    private function inUserTime(array $record): array
+    {
+        if ($this->userTimezone === null) {
+            return $record;
+        }
+
+        foreach (self::USER_TIME_FIELDS as $field) {
+            $value = $record[$field] ?? null;
+
+            if ($value === null || $value === '' || $value === '0000-00-00 00:00:00') {
+                continue;
+            }
+
+            $utc = \is_string($value)
+                ? \DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $value, new \DateTimeZone('UTC'))
+                : false;
+
+            if ($utc === false || $utc->format('Y-m-d H:i:s') !== $value) {
+                throw new \UnexpectedValueException(sprintf(
+                    'Release %s is %s, not a "Y-m-d H:i:s" UTC time. Refusing to send it: ARS would read it '
+                    . 'in the API user\'s time zone and store a shifted date.',
+                    $field,
+                    var_export($value, true)
+                ));
+            }
+
+            $record[$field] = $utc->setTimezone($this->userTimezone)->format('Y-m-d H:i:s');
+        }
+
+        return $record;
     }
 
     /**

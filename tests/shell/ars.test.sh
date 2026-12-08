@@ -106,4 +106,33 @@ assert_contains "$(run_publish 10.5.11-dev)" "Development versions cannot be rel
 assert_contains "$(run_publish 10.5.11-alpha1)" "artifact not found" \
     "an -alpha version passes the gate"
 
+# --- cwm-ars-reorder --apply needs the token user's time zone ----------------
+# Every write sends each release's dates back, and ARS reads them in that
+# user's zone, so without ars.timezone each run would shift every date again.
+# The refusal comes before the token is read: a stub op leaves a marker when
+# 1Password is asked, and fails, so no run here reaches the network.
+REORDER_WORK="$(mktemp -d)"
+STUB_BIN="$(mktemp -d)"
+trap 'rm -rf "$ARS_WORK" "$REORDER_WORK" "$STUB_BIN"' EXIT
+printf '#!/usr/bin/env bash\ntouch "%s/asked"\nexit 1\n' "$STUB_BIN" > "${STUB_BIN}/op"
+chmod +x "${STUB_BIN}/op"
+
+run_reorder() {
+    rm -f "${STUB_BIN}/asked"
+    printf '%s\n' "$1" > "${REORDER_WORK}/cwm-build.config.json"
+    (cd "$REORDER_WORK" && ARS_API_TOKEN='' PATH="${STUB_BIN}:${PATH}" \
+        bash "${SCRIPT_DIR}/../../scripts/ars-reorder.sh" --apply 2>&1)
+}
+
+asked() {
+    if [ -e "${STUB_BIN}/asked" ]; then echo yes; else echo no; fi
+}
+
+assert_contains "$(run_reorder '{"ars": {"endpoint": "https://example.org", "categoryId": 7}}')" \
+    "needs ars.timezone" "--apply without ars.timezone is refused"
+assert_equals "no" "$(asked)" "the refusal comes before 1Password is asked"
+
+run_reorder '{"ars": {"endpoint": "https://example.org", "categoryId": 7, "timezone": "America/Chicago"}}' > /dev/null
+assert_equals "yes" "$(asked)" "with ars.timezone set, --apply goes on to the token"
+
 finish

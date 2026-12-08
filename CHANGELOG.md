@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **`ars.timezone`: the time zone ARS reads dates in.** Set it to the Joomla
+  time zone of the API token's user, as an IANA name such as
+  `America/Chicago`. A fixed offset such as `-06:00`, or an abbreviation such
+  as `CST`, is refused, because neither follows daylight saving.
+
+### Fixed
+
+- **Updating a release no longer moves its date.** ARS reads a date sent
+  through its API in the token user's time zone, and these commands sent UTC,
+  so every update stored the date off by that user's offset. For a user on
+  US Central time that is 5 hours in summer and 6 in winter.
+  - **Affected:** re-running `cwm-ars-publish` for a version that exists, and
+    `cwm-ars-reorder --apply`, which added the offset again on every run.
+  - **Fix:** with `ars.timezone` set, `created` and `modified` are converted to
+    that zone before they're sent, so ARS stores the intended value.
+  - **Without the setting:** dates still go out as UTC, which is right when the
+    token user's zone is UTC. After an update, `cwm-ars-publish` warns that
+    the setting is missing.
+  - **Unexpected formats:** a date that isn't `Y-m-d H:i:s` is refused rather
+    than sent, before anything is written.
+
+### Changed
+
+- **`cwm-ars-reorder --apply` requires `ars.timezone`.** Each run sends every
+  release's dates back, so without the setting it would shift them all again.
+  It now refuses before asking 1Password for the token. Use `"UTC"` when that
+  is the token user's zone. Planning without `--apply` doesn't need the
+  setting.
+
 ## [1.45.2] - 2026-12-07
 
 ### Fixed

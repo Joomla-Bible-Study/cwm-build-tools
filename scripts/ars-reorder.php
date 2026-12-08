@@ -69,7 +69,10 @@ try {
         exit(1);
     }
 
-    $publisher = new ArsPublisher($endpoint, $token, new StreamTransport());
+    // Needed to apply: every write sends the releases' dates back, and ARS
+    // reads them in the token user's time zone.
+    $timezone  = ArsPublisher::userTimezone(getenv('CWM_ARS_TIMEZONE') ?: null);
+    $publisher = new ArsPublisher($endpoint, $token, new StreamTransport(), $timezone);
     $result    = $publisher->reorderCategory($categoryId, $stride, $apply);
 
     $changes = $result['changes'];

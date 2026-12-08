@@ -220,7 +220,7 @@ final class ArsPublisherTest extends TestCase
             self::ok(['data' => ['attributes' => ['id' => 9]]]),
         ]);
 
-        self::publisher($http)->reorderCategory(7, 100, true);
+        self::publisher($http, 'UTC')->reorderCategory(7, 100, true);
 
         self::assertSame('PATCH', $http->calls[1]['method']);
         self::assertStringContainsString('/releases/9', $http->calls[1]['url']);
@@ -242,7 +242,7 @@ final class ArsPublisherTest extends TestCase
             ]),
         ]);
 
-        $result = self::publisher($http)->reorderCategory(7, 100, true);
+        $result = self::publisher($http, 'UTC')->reorderCategory(7, 100, true);
 
         self::assertSame([], $result['changes']);
         // No writes: the read is the only call.
@@ -258,6 +258,136 @@ final class ArsPublisherTest extends TestCase
         $this->expectExceptionMessageMatches('/no room to publish into/');
 
         self::publisher($http)->reorderCategory(7, 1);
+    }
+
+    #[Test]
+    public function reorder_refuses_to_apply_without_the_users_time_zone(): void
+    {
+        // Every write sends the dates back, and ARS reads them in the token
+        // user's zone, so without it each run would move every date again.
+        $http = new FakeTransport([]);
+
+        try {
+            self::publisher($http)->reorderCategory(7, 100, true);
+            self::fail('Applied without the user\'s time zone.');
+        } catch (\LogicException $e) {
+            self::assertStringContainsString('ars.timezone', $e->getMessage());
+        }
+
+        self::assertCount(0, $http->calls, 'Refused before the category was read.');
+    }
+
+    #[Test]
+    public function the_users_time_zone_must_be_an_iana_name(): void
+    {
+        self::assertNull(ArsPublisher::userTimezone(null));
+        self::assertNull(ArsPublisher::userTimezone(''));
+        self::assertSame('America/Chicago', ArsPublisher::userTimezone('America/Chicago')?->getName());
+        self::assertSame('UTC', ArsPublisher::userTimezone('UTC')?->getName());
+
+        // PHP parses the offset and the abbreviation as zones, but neither
+        // follows daylight saving. The other two are not zones at all.
+        foreach (['-06:00', 'CST', 'Mars/Olympus', 42] as $name) {
+            try {
+                ArsPublisher::userTimezone($name);
+                self::fail('Accepted ' . var_export($name, true) . '.');
+            } catch (\InvalidArgumentException $e) {
+                self::assertStringContainsString('IANA', $e->getMessage());
+            }
+        }
+    }
+
+    #[Test]
+    public function an_update_keeps_the_release_date_for_a_user_outside_utc(): void
+    {
+        $ars = self::chicagoArs();
+
+        self::publisher($ars, 'America/Chicago')
+            ->upsertRelease(self::release('1.2.0', ['created' => '2026-12-04 06:12:09']));
+
+        self::assertSame('2026-12-04 06:12:09', $ars->releases[42]['created']);
+    }
+
+    #[Test]
+    public function without_the_users_time_zone_an_update_shifts_the_date(): void
+    {
+        // The reported drift, which the fake has to reproduce for the test
+        // above to mean anything: sent as UTC, the date is read as Chicago
+        // time and stored six hours later in December.
+        $ars = self::chicagoArs();
+
+        self::publisher($ars)->upsertRelease(self::release('1.2.0', ['created' => '2026-12-04 06:12:09']));
+
+        self::assertSame('2026-12-04 12:12:09', $ars->releases[42]['created']);
+    }
+
+    #[Test]
+    public function reorder_keeps_every_date_however_often_it_runs(): void
+    {
+        // A winter date (UTC-6), a summer one (UTC-5), and a release never
+        // modified. The second stride moves every release, so each is written
+        // twice.
+        $ars = new FakeArs(new \DateTimeZone('America/Chicago'), [
+            ['id' => 1, 'category_id' => 7, 'version' => '1.0.0', 'ordering' => 1, 'created' => '2026-01-15 18:30:00', 'modified' => '2026-01-16 09:00:00'],
+            ['id' => 2, 'category_id' => 7, 'version' => '1.1.0', 'ordering' => 2, 'created' => '2026-07-04 06:12:09', 'modified' => null],
+            ['id' => 3, 'category_id' => 7, 'version' => '1.2.0', 'ordering' => 3, 'created' => '2026-12-04 06:12:09', 'modified' => '2026-12-04 06:12:09'],
+        ]);
+        $before    = $ars->releases;
+        $publisher = self::publisher($ars, 'America/Chicago');
+
+        $publisher->reorderCategory(7, 100, true);
+        $publisher->reorderCategory(7, 50, true);
+
+        foreach ($before as $id => $release) {
+            self::assertSame($release['created'], $ars->releases[$id]['created'], "created of release {$id}");
+            self::assertSame($release['modified'], $ars->releases[$id]['modified'], "modified of release {$id}");
+        }
+
+        // The renumbering went through too: newest first, at the last stride.
+        self::assertSame(
+            [1 => 150, 2 => 100, 3 => 50],
+            array_map(static fn (array $release): int => $release['ordering'], $ars->releases)
+        );
+    }
+
+    #[Test]
+    public function a_date_in_an_unexpected_format_is_refused_before_any_write(): void
+    {
+        // ARS would read an ISO value in the user's zone all the same, so it
+        // is refused rather than sent, and the release that is fine is held
+        // back with it.
+        $http = new FakeTransport([
+            self::releaseList([
+                ['id' => 1, 'version' => '1.0.0', 'ordering' => 5, 'created' => '2026-01-01 00:00:00'],
+                ['id' => 2, 'version' => '1.1.0', 'ordering' => 6, 'created' => '2026-02-01T00:00:00+00:00'],
+            ]),
+        ]);
+
+        try {
+            self::publisher($http, 'America/Chicago')->reorderCategory(7, 100, true);
+            self::fail('Sent a date that is not "Y-m-d H:i:s".');
+        } catch (\UnexpectedValueException $e) {
+            self::assertStringContainsString('2026-02-01T00:00:00+00:00', $e->getMessage());
+        }
+
+        self::assertCount(1, $http->calls, 'Only the read went out.');
+    }
+
+    #[Test]
+    public function an_empty_or_zero_date_goes_out_unchanged(): void
+    {
+        foreach (['', '0000-00-00 00:00:00'] as $date) {
+            $http = new FakeTransport([
+                self::releaseList([['id' => 42, 'version' => '1.2.0', 'ordering' => 9]]),
+                self::ok(['data' => ['attributes' => ['id' => 42]]]),
+            ]);
+
+            self::publisher($http, 'America/Chicago')->upsertRelease(self::release('1.2.0', ['created' => $date]));
+
+            $sent = json_decode((string) $http->calls[1]['body'], true);
+
+            self::assertSame($date, $sent['created']);
+        }
     }
 
     #[Test]
@@ -685,9 +815,19 @@ final class ArsPublisherTest extends TestCase
 
     // --- helpers ---------------------------------------------------------
 
-    private static function publisher(HttpTransport $http): ArsPublisher
+    private static function publisher(HttpTransport $http, ?string $timezone = null): ArsPublisher
     {
-        return new ArsPublisher(self::ENDPOINT, 'secret-token', $http);
+        return new ArsPublisher(self::ENDPOINT, 'secret-token', $http, ArsPublisher::userTimezone($timezone));
+    }
+
+    /**
+     * An ARS whose token user is on Chicago time, holding release 1.2.0.
+     */
+    private static function chicagoArs(): FakeArs
+    {
+        return new FakeArs(new \DateTimeZone('America/Chicago'), [
+            ['id' => 42, 'category_id' => 7, 'version' => '1.2.0', 'ordering' => 9, 'created' => '2026-12-04 06:12:09'],
+        ]);
     }
 
     /**
@@ -785,5 +925,89 @@ final class FakeTransport implements HttpTransport
         }
 
         return $response;
+    }
+}
+
+/**
+ * A stateful stand-in for the ARS releases API.
+ *
+ * It stores what it is sent the way ARS does: `created` and `modified` are read
+ * in the token user's time zone and kept in UTC, the effect of release.xml's
+ * `filter="user_utc"`, and a new release's `created` becomes the current time.
+ * That reproduces the reported drift. Whether ARS itself still behaves so is
+ * for a live read-back to show, not this.
+ */
+final class FakeArs implements HttpTransport
+{
+    /** @var array<int, array<string, mixed>> Releases by id, their dates in UTC. */
+    public array $releases = [];
+
+    /** @param list<array<string, mixed>> $releases */
+    public function __construct(private readonly \DateTimeZone $userTimezone, array $releases = [])
+    {
+        foreach ($releases as $release) {
+            $this->releases[(int) $release['id']] = $release;
+        }
+    }
+
+    public function request(string $method, string $url, array $headers = [], ?string $body = null): HttpResponse
+    {
+        $path = (string) parse_url($url, \PHP_URL_PATH);
+
+        if ($method === 'GET' && str_ends_with($path, '/releases')) {
+            parse_str((string) parse_url($url, \PHP_URL_QUERY), $query);
+            $category = (int) ($query['category_id'] ?? 0);
+
+            return self::json(['data' => array_values(array_map(
+                static fn (array $release): array => ['type' => 'releases', 'id' => (string) $release['id'], 'attributes' => $release],
+                array_filter($this->releases, static fn (array $release): bool => (int) $release['category_id'] === $category)
+            ))]);
+        }
+
+        $record = json_decode((string) $body, true, 512, \JSON_THROW_ON_ERROR);
+
+        if ($method === 'PATCH' && preg_match('#/releases/(\d+)$#', $path, $match) === 1) {
+            $id = (int) $match[1];
+
+            $this->releases[$id] = $this->stored($record) + $this->releases[$id];
+
+            return self::json(['data' => ['attributes' => ['id' => $id]]]);
+        }
+
+        if ($method === 'POST' && str_ends_with($path, '/releases')) {
+            $id = max([0, ...array_keys($this->releases)]) + 1;
+
+            $this->releases[$id] = ['id' => $id, 'created' => gmdate('Y-m-d H:i:s')] + $this->stored($record);
+
+            return self::json(['data' => ['attributes' => ['id' => $id]]]);
+        }
+
+        throw new \RuntimeException("FakeArs has no route for {$method} {$url}.");
+    }
+
+    /**
+     * @param  array<string, mixed> $record
+     *
+     * @return array<string, mixed>
+     */
+    private function stored(array $record): array
+    {
+        foreach (['created', 'modified'] as $field) {
+            $value = $record[$field] ?? null;
+
+            if (\is_string($value) && $value !== '' && $value !== '0000-00-00 00:00:00') {
+                $record[$field] = (new \DateTimeImmutable($value, $this->userTimezone))
+                    ->setTimezone(new \DateTimeZone('UTC'))
+                    ->format('Y-m-d H:i:s');
+            }
+        }
+
+        return $record;
+    }
+
+    /** @param array<string, mixed> $payload */
+    private static function json(array $payload): HttpResponse
+    {
+        return new HttpResponse(200, json_encode($payload, \JSON_THROW_ON_ERROR));
     }
 }
