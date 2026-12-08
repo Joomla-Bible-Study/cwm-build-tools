@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.45.2] - 2026-12-07
+
 ### Fixed
 
 - **A comment after a value is no longer part of it.** For a line such as
