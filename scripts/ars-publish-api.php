@@ -84,10 +84,14 @@ try {
     $changelogUrl = trim((string) $config->get('changelog.url', ''));
     ArsPublisher::assertChangelogUrl($changelogUrl);
 
+    // ARS reads the release date in the token user's time zone; a bad name
+    // fails here, before the first request.
+    $timezone = ArsPublisher::userTimezone($config->get('ars.timezone'));
+
     $version   = requiredEnv('CWM_ARS_VERSION');
     $zipName   = requiredEnv('CWM_ARS_ZIP_NAME');
     $token     = requiredEnv('CWM_ARS_TOKEN');
-    $publisher = new ArsPublisher($endpoint, $token, new StreamTransport());
+    $publisher = new ArsPublisher($endpoint, $token, new StreamTransport(), $timezone);
 
     $release = [
         'category_id'       => $categoryId,
@@ -150,6 +154,14 @@ try {
         rtrim($endpoint, '/'),
         $result['releaseId']
     );
+
+    // A new release takes the current time whatever is sent; an update stores
+    // the date sent, read in the token user's time zone.
+    if ($timezone === null && !$result['releaseCreated'] && $release['created'] !== '') {
+        fwrite(\STDERR, "Warning: ars.timezone is not set, so the release date went to ARS as UTC. ARS reads it in\n");
+        fwrite(\STDERR, "         the API token user's time zone; unless that is UTC, the date is now off by its offset.\n");
+        fwrite(\STDERR, "         Set ars.timezone in cwm-build.config.json to that user's time zone and publish again.\n");
+    }
 
     exit(0);
 } catch (\InvalidArgumentException $e) {

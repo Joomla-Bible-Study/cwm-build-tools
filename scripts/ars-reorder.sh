@@ -105,6 +105,7 @@ read_config() {
 SITE_URL=$(read_config "ars.endpoint")
 TOKEN_ITEM=$(read_config "ars.tokenItem")
 TOKEN_VAULT=$(read_config "ars.tokenVault")
+TIMEZONE=$(read_config "ars.timezone")
 
 TOKEN_ITEM="${TOKEN_ITEM:-CWM ARS API Token}"
 TOKEN_VAULT="${TOKEN_VAULT:-CWM}"
@@ -124,6 +125,14 @@ if [ -z "$CATEGORY_ID" ]; then
     exit 1
 fi
 
+# Checked before the token, so a refused run does not ask 1Password first.
+if [ "$APPLY" = "1" ] && [ -z "$TIMEZONE" ]; then
+    echo "Error: --apply needs ars.timezone in cwm-build.config.json, the API token user's time zone." >&2
+    echo "       Each write sends every release's dates back and ARS reads them in that zone, so without" >&2
+    echo "       it every run would shift every date. Use \"UTC\" if that is the user's zone." >&2
+    exit 1
+fi
+
 # --- Token ---
 # Retrieval, and the reason when it fails, live in lib/optoken.sh (#126).
 TOKEN="$(cwm_op_token "$TOKEN_ITEM" "$TOKEN_VAULT")" || exit 1
@@ -135,4 +144,5 @@ CWM_ARS_TOKEN="$TOKEN" \
 CWM_ARS_CATEGORY_ID="$CATEGORY_ID" \
 CWM_ARS_STRIDE="$STRIDE" \
 CWM_ARS_APPLY="$APPLY" \
+CWM_ARS_TIMEZONE="$TIMEZONE" \
     php "${TOOLS_DIR}/scripts/ars-reorder.php"
