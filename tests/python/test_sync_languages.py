@@ -306,6 +306,18 @@ class ProtectedTermsTest(unittest.TestCase):
         self.assertEqual([], sync.lost_terms('Proclaim settings', 'Nastavení Proclaimu'))
         self.assertTrue(sync.translation_is_safe('Proclaim settings', 'Nastavení Proclaimu'))
 
+    def test_a_term_written_against_cjk_text_counts_as_present(self):
+        """Japanese and Chinese put no space before a name; that is still the name."""
+        sync.set_protected_terms(['LivingWord'])
+
+        self.assertEqual([], sync.lost_terms('Allow users to view the LivingWord home page.', 'ユーザーがLivingWordのホームページを閲覧できるようにする。'))
+        self.assertEqual([], sync.lost_terms('LivingWord Daily Reading', '每日LivingWord读经'))
+        self.assertEqual(['LivingWord'], sync.lost_terms('LivingWord Daily Reading', 'リビングワードの日々の読書'))
+
+    def test_a_term_inside_a_latin_word_does_not_count(self):
+        """A term glued to a preceding Latin letter is part of another word."""
+        self.assertEqual(['Proclaim'], sync.lost_terms('Proclaim settings', 'Nastavení XProclaim'))
+
     def test_a_two_word_term_is_protected_whole(self):
         masked, tokens = sync.mask_protected('Content - Scripture Links')
 
@@ -329,6 +341,54 @@ class ProtectedTermsTest(unittest.TestCase):
             self.assertEqual(['A', 'B C'], sync.load_protected_terms(root, 'A,B C'))
 
         self.assertEqual([], sync.load_protected_terms('/nonexistent'))
+
+
+class ReplacementRulesTest(unittest.TestCase):
+    """
+    Replacement rules run over every translated value on every sync. The
+    Spanish 'podcast' -> 'pódcast' rule had renamed "Apple Podcasts" and sent
+    admins to register at pódcastindex.org.
+    """
+
+    SPANISH = {'Podcast': 'pódcast', 'podcast': 'pódcast'}
+
+    def setUp(self):
+        sync.set_protected_terms(['Apple Podcasts', 'Podcast Index', 'podcastindex.org'])
+
+    def tearDown(self):
+        sync.set_protected_terms([])
+
+    def test_a_rule_does_not_reach_a_protected_term(self):
+        self.assertEqual(
+            'Escuche en Apple Podcasts o Podcast Index: un pódcast nuevo',
+            sync.apply_replacements('Escuche en Apple Podcasts o Podcast Index: un podcast nuevo', self.SPANISH),
+        )
+
+    def test_a_rule_does_not_reach_a_domain_listed_as_a_term(self):
+        self.assertEqual(
+            'Regístrate en podcastindex.org/login para tu pódcast.',
+            sync.apply_replacements('Regístrate en podcastindex.org/login para tu podcast.', self.SPANISH),
+        )
+
+    def test_a_rule_does_not_reach_a_placeholder_or_tag(self):
+        self.assertEqual(
+            '<a href="https://podcast.example/{podcast}">pódcast</a>',
+            sync.apply_replacements('<a href="https://podcast.example/{podcast}">podcast</a>', self.SPANISH),
+        )
+
+    def test_update_translations_applies_rules_this_way(self):
+        import tempfile
+
+        with tempfile.NamedTemporaryFile('w', suffix='.ini', delete=False, encoding='utf-8') as f:
+            f.write('A="Apple Podcasts y un podcast"\n')
+
+        try:
+            sync.update_translations(f.name, value_replacements=self.SPANISH)
+
+            with open(f.name, encoding='utf-8') as g:
+                self.assertEqual('A="Apple Podcasts y un pódcast"\n', g.read())
+        finally:
+            os.unlink(f.name)
 
 
 class TranslationCacheTest(unittest.TestCase):

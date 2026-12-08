@@ -416,7 +416,10 @@ PRINTF_PATTERN = re.compile(r'%%|%\d+\$[A-Za-z]|%[A-Za-z]')
 #
 # Masking matches a whole word. Checking a translation matches only the start
 # of a word, so an inflected name such as Czech "Proclaimu" still counts as
-# present, and a human-declined name is never flagged as lost.
+# present, and a human-declined name is never flagged as lost. The start is
+# judged against ASCII letters and digits only: Japanese and Chinese put no
+# space before a name ("ユーザーがLivingWordの"), and Python's \w matches
+# those scripts' characters, so a \w boundary would call the name lost.
 
 PROTECTED_TERMS = []
 _MASK_PATTERN = PROTECTED_PATTERN
@@ -437,7 +440,7 @@ def set_protected_terms(terms):
     alternation = '|'.join(re.escape(t) for t in PROTECTED_TERMS)
     # Terms first, so a name and a placeholder can never share a sentinel.
     _MASK_PATTERN = re.compile(r'(?<!\w)(?:' + alternation + r')(?!\w)|' + PROTECTED_PATTERN.pattern)
-    _TERM_PRESENCE_PATTERN = re.compile(r'(?<!\w)(' + alternation + ')')
+    _TERM_PRESENCE_PATTERN = re.compile(r'(?<![A-Za-z0-9_])(' + alternation + ')')
 
 
 def term_counts(text):
@@ -824,6 +827,26 @@ def remove_duplicates(file_path):
             f.writelines(new_lines)
         print(f"  Removed {removed_count} duplicate keys from {os.path.basename(file_path)}")
 
+def apply_replacements(text, replacements):
+    """
+    Apply plain-text replacement rules outside the protected fragments.
+
+    The Spanish rule 'podcast' -> 'pódcast' had turned "Apple Podcasts" into
+    "Apple pódcasts" and podcastindex.org into a domain that doesn't exist. A
+    rule now never reaches a protected term, placeholder or HTML tag.
+    """
+    if not replacements:
+        return text
+
+    masked, tokens = mask_protected(text)
+
+    for old, new in replacements.items():
+        if old in masked:
+            masked = masked.replace(old, new)
+
+    return unmask_protected(masked, tokens)
+
+
 def update_translations(file_path, value_replacements=None, key_updates=None):
     """
     Updates translations in the file.
@@ -862,10 +885,7 @@ def update_translations(file_path, value_replacements=None, key_updates=None):
                 continue
 
             # Check for value replacements (string substitution)
-            new_value_part = value_part
-            for old, new in value_replacements.items():
-                if old in new_value_part:
-                    new_value_part = new_value_part.replace(old, new)
+            new_value_part = apply_replacements(value_part, value_replacements)
 
             if new_value_part != value_part:
                 new_lines.append(f"{parts[0]}={new_value_part}")
