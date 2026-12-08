@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A protected term written against Japanese or Chinese text counts as
+  present.** Those languages put no space before a name, as in
+  "ユーザーがLivingWordの", and Python's `\w` matches their characters. So
+  the word-start check called the name lost, `--report-lost-terms` listed a
+  correct translation, and a sync rejected one. The start of a term is now
+  judged against ASCII letters and digits only.
+
 ## [1.45.0] - 2026-12-07
 
 ### Added

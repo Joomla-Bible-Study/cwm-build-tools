@@ -416,7 +416,10 @@ PRINTF_PATTERN = re.compile(r'%%|%\d+\$[A-Za-z]|%[A-Za-z]')
 #
 # Masking matches a whole word. Checking a translation matches only the start
 # of a word, so an inflected name such as Czech "Proclaimu" still counts as
-# present, and a human-declined name is never flagged as lost.
+# present, and a human-declined name is never flagged as lost. The start is
+# judged against ASCII letters and digits only: Japanese and Chinese put no
+# space before a name ("ユーザーがLivingWordの"), and Python's \w matches
+# those scripts' characters, so a \w boundary would call the name lost.
 
 PROTECTED_TERMS = []
 _MASK_PATTERN = PROTECTED_PATTERN
@@ -437,7 +440,7 @@ def set_protected_terms(terms):
     alternation = '|'.join(re.escape(t) for t in PROTECTED_TERMS)
     # Terms first, so a name and a placeholder can never share a sentinel.
     _MASK_PATTERN = re.compile(r'(?<!\w)(?:' + alternation + r')(?!\w)|' + PROTECTED_PATTERN.pattern)
-    _TERM_PRESENCE_PATTERN = re.compile(r'(?<!\w)(' + alternation + ')')
+    _TERM_PRESENCE_PATTERN = re.compile(r'(?<![A-Za-z0-9_])(' + alternation + ')')
 
 
 def term_counts(text):

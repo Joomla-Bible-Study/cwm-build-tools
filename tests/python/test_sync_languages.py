@@ -306,6 +306,18 @@ class ProtectedTermsTest(unittest.TestCase):
         self.assertEqual([], sync.lost_terms('Proclaim settings', 'Nastavení Proclaimu'))
         self.assertTrue(sync.translation_is_safe('Proclaim settings', 'Nastavení Proclaimu'))
 
+    def test_a_term_written_against_cjk_text_counts_as_present(self):
+        """Japanese and Chinese put no space before a name; that is still the name."""
+        sync.set_protected_terms(['LivingWord'])
+
+        self.assertEqual([], sync.lost_terms('Allow users to view the LivingWord home page.', 'ユーザーがLivingWordのホームページを閲覧できるようにする。'))
+        self.assertEqual([], sync.lost_terms('LivingWord Daily Reading', '每日LivingWord读经'))
+        self.assertEqual(['LivingWord'], sync.lost_terms('LivingWord Daily Reading', 'リビングワードの日々の読書'))
+
+    def test_a_term_inside_a_latin_word_does_not_count(self):
+        """A term glued to a preceding Latin letter is part of another word."""
+        self.assertEqual(['Proclaim'], sync.lost_terms('Proclaim settings', 'Nastavení XProclaim'))
+
     def test_a_two_word_term_is_protected_whole(self):
         masked, tokens = sync.mask_protected('Content - Scripture Links')
 
