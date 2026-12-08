@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.45.0] - 2026-12-07
+
 ### Added
 
 - **`sync-languages` keeps product names as written.** List them under
