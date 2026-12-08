@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.45.1] - 2026-12-07
+
 ### Fixed
 
 - **A protected term written against Japanese or Chinese text counts as
