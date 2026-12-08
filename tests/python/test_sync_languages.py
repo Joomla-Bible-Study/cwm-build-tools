@@ -391,6 +391,51 @@ class ReplacementRulesTest(unittest.TestCase):
             os.unlink(f.name)
 
 
+class NormalizeIniValueTest(unittest.TestCase):
+    """
+    The sync reads a value as Joomla does. Each case is what PHP's
+    parse_ini_string() returns in raw mode, the mode Joomla parses with.
+    """
+
+    CASES = [
+        ('"Permissions"    ; review', 'Permissions'),
+        ('"Upload', '"Upload'),
+        ('"Go to <a href="%s">Admin</a> now."', 'Go to <a href="%s">Admin</a> now.'),
+        ('"a "b" c" ; note', 'a "b" c'),
+        ('"x" ; y "z"', 'x" ; y "z'),
+        ('plain value ; c', 'plain value'),
+        ('""', ''),
+        ('"semi;colon inside"', 'semi;colon inside'),
+        ('"tab"\t; c', 'tab'),
+        ('"Hello"\n', 'Hello'),
+    ]
+
+    def test_values_read_as_php_raw_mode_reads_them(self):
+        for raw, expected in self.CASES:
+            with self.subTest(raw=raw):
+                self.assertEqual(expected, sync.normalize_ini_value(raw))
+
+    def test_a_comment_is_not_part_of_the_value(self):
+        import tempfile
+
+        with tempfile.NamedTemporaryFile('w', suffix='.ini', delete=False, encoding='utf-8') as f:
+            f.write('JGLOBAL_PERMISSIONS_ANCHOR = "Set Permissions"    ; review\n')
+
+        try:
+            _, values, _ = sync.parse_ini_file(f.name)
+            self.assertEqual({'JGLOBAL_PERMISSIONS_ANCHOR': 'Set Permissions'}, values)
+        finally:
+            os.unlink(f.name)
+
+
+class GlobalReplacementsTest(unittest.TestCase):
+    """The 'Series' -> 'Theme' rule put the English word "Theme" into every language."""
+
+    def test_series_is_left_alone(self):
+        self.assertEqual('Series', sync.apply_replacements('Series', sync.GLOBAL_REPLACEMENTS))
+        self.assertNotIn('Series', sync.GLOBAL_REPLACEMENTS)
+
+
 class TranslationCacheTest(unittest.TestCase):
     """
     The cache is keyed by the English text, so an entry written before a name

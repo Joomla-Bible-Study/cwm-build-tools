@@ -277,10 +277,11 @@ SOURCE_REPLACEMENTS = {
     #'Series': 'Theme'
 }
 
-# Global replacements applied to all non-source languages
-GLOBAL_REPLACEMENTS = {
-    'Series': 'Theme' # Removed to avoid forcing English 'Theme' into other languages
-}
+# Global replacements applied to all non-source languages. Empty: a rule
+# 'Series' -> 'Theme' was carried over from Proclaim's own script, marked as
+# removed in its comment but still applied, and put the English word "Theme"
+# into German, Spanish and other translations on every sync.
+GLOBAL_REPLACEMENTS = {}
 
 # Language-specific replacements (applied AFTER translation)
 # Format: 'lang_code': {'Old': 'New'}
@@ -749,13 +750,25 @@ def translate_batch(texts, target_lang, source_lang='en', ok_flags=None):
 
 def normalize_ini_value(value):
     """
-    Normalizes an INI value by stripping surrounding quotes.
-    Joomla INI values can be: KEY="value" or KEY=value
+    The value Joomla reads from the text after KEY=.
+
+    Joomla parses language files in PHP's raw INI mode. A quoted value ends at
+    the last quote that only whitespace or a ; comment follows, and the comment
+    is dropped; a value with no closing quote is kept as written, quote and
+    all; an unquoted value ends at its first ;. Reading `"Permissions" ; review`
+    whole had the sync translate the comment into the value, and translations
+    then showed `"Oprávnění" ; recenze` on screen.
     """
     value = value.strip()
-    if len(value) >= 2 and value.startswith('"') and value.endswith('"'):
-        return value[1:-1]
-    return value
+
+    if value.startswith('"'):
+        for end in range(len(value) - 1, 0, -1):
+            if value[end] == '"' and re.match(r'\s*(;.*)?$', value[end + 1:]):
+                return value[1:end]
+
+        return value
+
+    return value.split(';', 1)[0].rstrip()
 
 def get_language_dirs(base_path):
     """

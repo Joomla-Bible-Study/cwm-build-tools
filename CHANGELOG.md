@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A comment after a value is no longer part of it.** For a line such as
+  `KEY = "Permissions"    ; review`, the sync read the whole text, comment
+  and quotes included, as the value. It then translated "; review" into the
+  translation, which showed `"Oprávnění" ; recenze` on screen.
+  - **How values are read now:** as Joomla reads them, in PHP's raw INI mode.
+    A quoted value ends at the last quote that only whitespace or a comment
+    follows.
+  - **Unclosed quotes:** a value with no closing quote is kept as written.
+- **No more `Series` → `Theme` replacement.** The rule came over from
+  Proclaim's own script. Its comment said it was removed, but it still ran on
+  every translation at every sync, and put the English word "Theme" into
+  German, Spanish and other languages.
+
 ## [1.45.1] - 2026-12-07
 
 ### Fixed
