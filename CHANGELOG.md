@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Security releases.** CWM's ARS fork gives each release a security severity,
+  and Joomla 6.2 and later flag a release above None as a security release.
+  The severity could only be set by hand, and re-publishing a release put it
+  back to None.
+  - **Setting it:** `cwm-release --security <level>`, or `cwm-ars-publish -s
+    <level>` (also `ARS_SECURITY`). The level is none, low, medium, high or
+    critical. An unknown level is refused before anything runs.
+  - **Updates:** an update keeps the release's level unless a new one is given,
+    and `none` takes it off.
+  - **Read-back:** after publishing, the level is read back, with a warning
+    when ARS didn't store it. An ARS without the fork won't.
+  - **Pre-flight warning:** `cwm-release` warns when the notes have a security
+    section but no level was given.
+  - **`ARS_SECURITY`:** `cwm-release` ignores it, with a warning, so a value
+    left exported can't flag a later release.
+
 ## [1.46.0] - 2026-12-08
 
 ### Added

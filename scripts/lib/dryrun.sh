@@ -37,33 +37,65 @@
 #   CWM_TAG_ONLY   1 when --tag-only was present, else 0.
 #   CWM_PR         1 when --pr was present, else 0.
 #   CWM_HELP       1 when --help/-h was present, else 0.
+#   CWM_SECURITY   The level given with --security, or empty. Only the syntax
+#                  is checked here; release.sh validates the level itself.
 #   CWM_ARGS       Array of the non-flag arguments (may be empty).
 #   CWM_BAD_FLAG   The offending option when the return status is non-zero.
+#   CWM_BAD_MESSAGE What was wrong with it, when "unknown option" is not.
 #
 # Returns:
-#   0 normally, 1 when an unrecognised option was given.
+#   0 normally, 1 when an option is unrecognised or lacks its value.
 cwm_parse_dry_run() {
     CWM_DRY_RUN=0
     CWM_SKIP_TESTS=0
     CWM_TAG_ONLY=0
     CWM_PR=0
     CWM_HELP=0
+    CWM_SECURITY=''
     CWM_ARGS=()
     CWM_BAD_FLAG=''
+    CWM_BAD_MESSAGE=''
 
-    local arg
-    for arg in "$@"; do
-        # shellcheck disable=SC2034  # CWM_SKIP_TESTS/CWM_TAG_ONLY/CWM_PR/CWM_HELP are read by release.sh, not this file
+    local args=("$@")
+    local i=0 arg
+
+    while [ "$i" -lt "${#args[@]}" ]; do
+        arg="${args[$i]}"
+
+        # shellcheck disable=SC2034  # CWM_SKIP_TESTS/CWM_TAG_ONLY/CWM_PR/CWM_HELP/CWM_SECURITY are read by release.sh, not this file
         case "$arg" in
             --dry-run|-n)  CWM_DRY_RUN=1 ;;
             --skip-tests)  CWM_SKIP_TESTS=1 ;;
             --tag-only)    CWM_TAG_ONLY=1 ;;
             --pr)          CWM_PR=1 ;;
             --help|-h)     CWM_HELP=1 ;;
+            --security=*)  CWM_SECURITY="${arg#--security=}" ;;
+            --security)
+                # The level is the next argument. One starting with "-" is the
+                # next flag, and taking it would swallow --dry-run, say.
+                i=$((i + 1))
+
+                if [ "$i" -lt "${#args[@]}" ] && [ "${args[$i]#-}" = "${args[$i]}" ]; then
+                    CWM_SECURITY="${args[$i]}"
+                fi
+                ;;
             --)            ;;
             -*)            CWM_BAD_FLAG="$arg"; return 1 ;;
             *)             CWM_ARGS+=("$arg") ;;
         esac
+
+        case "$arg" in
+            --security|--security=*)
+                if [ -z "$CWM_SECURITY" ]; then
+                    CWM_BAD_FLAG='--security'
+                    CWM_BAD_MESSAGE='--security needs a level: none, low, medium, high or critical.'
+
+                    return 1
+                fi
+                ;;
+        esac
+
+        i=$((i + 1))
     done
 
     return 0

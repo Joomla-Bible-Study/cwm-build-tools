@@ -89,3 +89,20 @@ cwm_changelog_needs_entry() {
 
     ! grep -qF "<version>${version}</version>" "$changelog"
 }
+
+# Whether hand-written release notes have a security section.
+#
+# The headings the changelog generator turns into <security>: "Security" or
+# "Security fixes", at level 2 or 3, in any case. 10.7.10's notes used
+# "## Security fixes". Used to warn when such a release is about to go out
+# without an ARS security level, which would leave it unflagged in Joomla.
+#
+# Arguments:
+#   $1  Path to the notes file; may be empty or missing.
+#
+# Returns:
+#   0 when the file has such a heading, 1 otherwise.
+cwm_notes_have_security_section() {
+    [ -n "$1" ] && [ -f "$1" ] \
+        && grep -q -i -E '^#{2,3}[[:space:]]+security([[:space:]]+fixes)?[[:space:]]*$' "$1"
+}

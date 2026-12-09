@@ -175,4 +175,38 @@ assert_contains "$out" 'fix: a "quoted" thing & more' "the description shows the
 out="$(cwm_skip_in_dry_run "stash and checkout dev")"
 assert_contains "$out" "skipped: stash and checkout dev" "a skipped step says what it skipped"
 
+# --- --security, which takes a level ----------------------------------------
+# The level is either the next argument or after "=". Only the syntax is
+# judged here; release.sh checks the name against the levels ARS stores.
+cwm_parse_dry_run 1.2.3 --security high
+assert_equals "high" "$CWM_SECURITY" "--security takes the next argument as its level"
+assert_equals "1.2.3" "${CWM_ARGS[*]}" "and neither becomes the version"
+
+cwm_parse_dry_run --security=critical --dry-run 1.2.3
+assert_equals "critical" "$CWM_SECURITY" "--security=<level> is the other form"
+assert_equals "1" "$CWM_DRY_RUN" "and other flags still parse beside it"
+
+cwm_parse_dry_run 1.2.3
+assert_equals "" "$CWM_SECURITY" "no --security leaves the level empty"
+
+if cwm_parse_dry_run 1.2.3 --security; then
+    assert_equals "non-zero" "0" "--security with nothing after it is refused"
+else
+    assert_equals "--security" "$CWM_BAD_FLAG" "a missing level names the flag"
+    assert_contains "$CWM_BAD_MESSAGE" "needs a level" "and says what it needs"
+fi
+
+# Taking the next flag as the level would silently drop the dry run.
+if cwm_parse_dry_run --security --dry-run 1.2.3; then
+    assert_equals "non-zero" "0" "--security does not swallow the flag after it"
+else
+    assert_equals "--security" "$CWM_BAD_FLAG" "the flag after it is not taken as a level"
+fi
+
+if cwm_parse_dry_run --security= 1.2.3; then
+    assert_equals "non-zero" "0" "an empty --security= is refused"
+else
+    assert_contains "$CWM_BAD_MESSAGE" "needs a level" "an empty --security= needs a level"
+fi
+
 finish

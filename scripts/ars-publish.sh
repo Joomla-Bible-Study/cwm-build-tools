@@ -49,7 +49,15 @@
 #                              1Password CLI for the configured tokenItem.
 #
 # Usage:
-#   bash scripts/ars-publish.sh -v <version> -f <path-to-zip> [-n <notes-file>]
+#   bash scripts/ars-publish.sh -v <version> -f <path-to-zip> [-n <notes-file>] [-s <level>]
+#
+# Security severity:
+#   -s <level> (or ARS_SECURITY) sets the release's security severity, a field
+#   CWM's ARS fork adds: none, low, medium, high or critical. Above none, the
+#   update stream flags the release as a security release for Joomla 6.2 and
+#   later. Without it a new release is None, and an update keeps the level the
+#   release has. Whenever a level is set, it is printed with where it came from,
+#   so an ARS_SECURITY left exported from an earlier release shows on screen.
 #
 # Release notes:
 #   ARS renders a release's notes as HTML on the public download page. Notes are
@@ -91,6 +99,10 @@ USAGE
 OPTIONS
   -v <version>   Version being published.
   -f <file>      The built artifact.
+  -n <file>      Hand-written release notes in Markdown (or ARS_NOTES_FILE).
+  -s <level>     Security severity: none, low, medium, high or critical
+                 (or ARS_SECURITY). An update without it keeps the release's
+                 current level.
   -h, --help     This text.
 
 RELATED
@@ -133,17 +145,20 @@ read_config_json() {
 VERSION=""
 ZIP_PATH=""
 NOTES_FILE="${ARS_NOTES_FILE:-}"
-while getopts "v:f:n:" opt; do
+SECURITY="${ARS_SECURITY:-}"
+SECURITY_SOURCE="ARS_SECURITY"
+while getopts "v:f:n:s:" opt; do
     case "$opt" in
         v) VERSION="$OPTARG" ;;
         f) ZIP_PATH="$OPTARG" ;;
         n) NOTES_FILE="$OPTARG" ;;
-        *) echo "Usage: ars-publish.sh -v <version> -f <path-to-zip> [-n <notes-file>]"; exit 1 ;;
+        s) SECURITY="$OPTARG"; SECURITY_SOURCE="-s" ;;
+        *) echo "Usage: ars-publish.sh -v <version> -f <path-to-zip> [-n <notes-file>] [-s <level>]"; exit 1 ;;
     esac
 done
 
 if [ -z "$VERSION" ] || [ -z "$ZIP_PATH" ]; then
-    echo "Usage: ars-publish.sh -v <version> -f <path-to-zip> [-n <notes-file>]"
+    echo "Usage: ars-publish.sh -v <version> -f <path-to-zip> [-n <notes-file>] [-s <level>]"
     exit 1
 fi
 
@@ -157,6 +172,13 @@ fi
 # means the two paths cannot drift, and what counts as releasable stays one
 # decision in one place.
 cwm_validate_release_version "$VERSION" || exit 1
+
+# Before the GitHub and 1Password round-trips, so a typo costs nothing. Printed
+# with its source, so a level left exported from another release is visible.
+if [ -n "$SECURITY" ]; then
+    cwm_ars_security_level "$SECURITY" > /dev/null || exit 1
+    echo "Security level: ${SECURITY} (from ${SECURITY_SOURCE})"
+fi
 
 if [ -n "$NOTES_FILE" ] && [ ! -f "$NOTES_FILE" ]; then
     echo "Error: notes file not found: $NOTES_FILE"
@@ -406,6 +428,8 @@ CWM_ARS_ALIAS="$ALIAS" \
 CWM_ARS_MATURITY="$ARS_MATURITY" \
 CWM_ARS_NOTES_HTML="$NOTES_HTML" \
 CWM_ARS_RELEASE_DATE="$RELEASE_DATE" \
+CWM_ARS_SECURITY="$SECURITY" \
+CWM_ARS_SECURITY_SOURCE="$SECURITY_SOURCE" \
 CWM_ARS_ZIP_NAME="$ZIP_NAME" \
 CWM_ARS_DOWNLOAD_URL="$GITHUB_DOWNLOAD_URL" \
 CWM_ARS_ITEM_TYPE="$([ "$ARS_HOSTING" = "ars" ] && echo file || echo link)" \

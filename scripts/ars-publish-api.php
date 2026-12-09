@@ -111,6 +111,15 @@ try {
         $release['changelog_url'] = $changelogUrl;
     }
 
+    // Without a level, a new release takes ARS's default (None) and an update
+    // keeps the level it has (ArsPublisher::upsertRelease()).
+    $securityName   = optionalEnv('CWM_ARS_SECURITY');
+    $securitySource = optionalEnv('CWM_ARS_SECURITY_SOURCE', '-s');
+
+    if ($securityName !== '') {
+        $release['security'] = ArsPublisher::securityLevel($securityName);
+    }
+
     $title = preg_replace('/\.zip$/', '', $zipName) ?? $zipName;
 
     $item = [
@@ -154,6 +163,26 @@ try {
         rtrim($endpoint, '/'),
         $result['releaseId']
     );
+
+    // Read back rather than trusted: an ARS without CWM's fork has no such field
+    // and drops it without a word, and a level kept from before is worth seeing.
+    if (\array_key_exists('security', $release) || !$result['releaseCreated']) {
+        $stored = $publisher->findRelease($categoryId, $version)['security'] ?? null;
+
+        if (!\array_key_exists('security', $release)) {
+            printf("  Security: %s (kept)\n", $stored === null ? 'not reported by ARS' : ArsPublisher::securityName($stored));
+        } elseif ($stored === $release['security']) {
+            printf("  Security: %s (from %s)\n", ArsPublisher::securityName($stored), $securitySource);
+        } else {
+            fwrite(\STDERR, sprintf(
+                "Warning: asked for security level %s (from %s), but ARS reports %s. This ARS may not have\n"
+                . "         CWM's security field; set the level on the release by hand.\n",
+                ArsPublisher::securityName($release['security']),
+                $securitySource,
+                $stored === null ? 'none at all' : ArsPublisher::securityName($stored)
+            ));
+        }
+    }
 
     // A new release takes the current time whatever is sent; an update stores
     // the date sent, read in the token user's time zone.

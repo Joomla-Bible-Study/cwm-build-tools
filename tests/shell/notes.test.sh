@@ -80,4 +80,25 @@ printf '<changelogs>\n    <changelog><version>1.2.30</version></changelog>\n</ch
 cwm_changelog_needs_entry "$WORK/near.xml" 1.2.3
 assert_equals "0" "$?" "1.2.30 is not an entry for 1.2.3"
 
+# --- Whether hand-written notes have a security section ---------------------
+# The headings the changelog generator reads as <security>, in any case.
+
+notes_with() {
+    printf '%b' "$1" > "$WORK/security-notes.md"
+    if cwm_notes_have_security_section "$WORK/security-notes.md"; then echo yes; else echo no; fi
+}
+
+assert_equals "yes" "$(notes_with 'Intro.\n\n## Security fixes\n\n- Fixed it.\n')" "## Security fixes, as 10.7.10 used"
+assert_equals "yes" "$(notes_with '### Security\n\n- Fixed it.\n')" "### Security, as the changelog generator reads"
+assert_equals "yes" "$(notes_with '## SECURITY\n')" "in any case"
+assert_equals "no" "$(notes_with '## Fixed\n\n- Security is mentioned in passing.\n')" "a mention in the text is not a section"
+assert_equals "no" "$(notes_with '## Security hardening for the uploader\n')" "a longer heading is not the security section"
+assert_equals "no" "$(notes_with '# Security\n')" "a level-1 heading is the title, not a section"
+
+cwm_notes_have_security_section ""
+assert_equals "1" "$?" "no notes file means no security section"
+
+cwm_notes_have_security_section "$WORK/no-such-notes.md"
+assert_equals "1" "$?" "a missing notes file means no security section"
+
 finish

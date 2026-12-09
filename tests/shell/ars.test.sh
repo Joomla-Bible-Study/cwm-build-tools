@@ -135,4 +135,49 @@ assert_equals "no" "$(asked)" "the refusal comes before 1Password is asked"
 run_reorder '{"ars": {"endpoint": "https://example.org", "categoryId": 7, "timezone": "America/Chicago"}}' > /dev/null
 assert_equals "yes" "$(asked)" "with ars.timezone set, --apply goes on to the token"
 
+# --- Security severity ------------------------------------------------------
+# CWM's ARS fork stores 0 None to 4 Critical. The same names as
+# ArsPublisher::SECURITY_LEVELS, refused the same way when unknown.
+assert_equals "0" "$(cwm_ars_security_level none)" "none is 0"
+assert_equals "1" "$(cwm_ars_security_level LOW)" "a level name in any case"
+assert_equals "3" "$(cwm_ars_security_level high)" "high is 3"
+assert_equals "4" "$(cwm_ars_security_level critical)" "critical is 4"
+assert_contains "$(cwm_ars_security_level severe 2>&1)" "unknown security level 'severe'" "an unknown name is refused"
+assert_equals "fail" "$(cwm_ars_security_level '' >/dev/null 2>&1 && echo ok || echo fail)" "an empty name is refused"
+
+run_publish_args() {
+    (cd "$ARS_WORK" && bash "${SCRIPT_DIR}/../../scripts/ars-publish.sh" "$@" 2>&1)
+}
+
+OUT="$(run_publish_args -v 10.5.11-alpha1 -f absent.zip -s severe)"
+assert_contains "$OUT" "unknown security level 'severe'" "cwm-ars-publish refuses an unknown -s level"
+case "$OUT" in
+    *"artifact not found"*) FAIL=$((FAIL + 1)); echo "  FAIL: the level must be checked before the artifact" ;;
+    *) PASS=$((PASS + 1)) ;;
+esac
+
+# Printed with its source, so a level left exported from another release shows.
+assert_contains "$(ARS_SECURITY=high run_publish_args -v 10.5.11-alpha1 -f absent.zip)" \
+    "Security level: high (from ARS_SECURITY)" "a level from ARS_SECURITY is printed as such"
+assert_contains "$(ARS_SECURITY=high run_publish_args -v 10.5.11-alpha1 -f absent.zip -s low)" \
+    "Security level: low (from -s)" "-s wins over ARS_SECURITY"
+
+# cwm-release checks --security right after parsing, before the config is read,
+# so an empty directory is enough to exercise it.
+REL_WORK="$(mktemp -d)"
+trap 'rm -rf "$ARS_WORK" "$REORDER_WORK" "$STUB_BIN" "$REL_WORK"' EXIT
+
+run_release() {
+    (cd "$REL_WORK" && bash "${SCRIPT_DIR}/../../scripts/release.sh" "$@" 2>&1)
+}
+
+assert_contains "$(run_release 1.2.3 --security severe)" "unknown security level 'severe'" \
+    "cwm-release refuses an unknown --security level"
+assert_contains "$(run_release 1.2.3 --security)" "--security needs a level" \
+    "cwm-release names what a bare --security lacks"
+assert_contains "$(run_release 1.2.3 --security high --tag-only)" "--tag-only publishes nothing to ARS" \
+    "--security with --tag-only is refused"
+assert_contains "$(ARS_SECURITY=high run_release 1.2.3)" "ignoring ARS_SECURITY=high" \
+    "cwm-release ignores an exported ARS_SECURITY, and says so"
+
 finish

@@ -168,6 +168,106 @@ final class ArsPublisherTest extends TestCase
     }
 
     #[Test]
+    public function security_levels_are_the_five_ars_stores(): void
+    {
+        self::assertSame(0, ArsPublisher::securityLevel('none'));
+        self::assertSame(1, ArsPublisher::securityLevel('Low'));
+        self::assertSame(2, ArsPublisher::securityLevel('medium'));
+        self::assertSame(3, ArsPublisher::securityLevel('HIGH'));
+        self::assertSame(4, ArsPublisher::securityLevel('critical'));
+        self::assertSame('high', ArsPublisher::securityName(3));
+        self::assertSame('none', ArsPublisher::securityName(0));
+
+        // The same refusals as lib/ars.sh's cwm_ars_security_level().
+        foreach (['severe', '', '3', 'none!'] as $name) {
+            try {
+                ArsPublisher::securityLevel($name);
+                self::fail('Accepted ' . var_export($name, true) . '.');
+            } catch (\InvalidArgumentException $e) {
+                self::assertStringContainsString('none, low, medium, high, critical', $e->getMessage());
+            }
+        }
+    }
+
+    #[Test]
+    public function an_update_keeps_the_security_level_it_already_has(): void
+    {
+        // ARS gives a field the PATCH leaves out its form default, None, so a
+        // re-publish to correct the notes would unflag a security release.
+        $http = new FakeTransport([
+            self::releaseList([['id' => 42, 'version' => '1.2.0', 'ordering' => 9, 'security' => '3']]),
+            self::ok(['data' => ['attributes' => ['id' => 42]]]),
+        ]);
+
+        self::publisher($http)->upsertRelease(self::release('1.2.0'));
+
+        $sent = json_decode((string) $http->calls[1]['body'], true);
+
+        self::assertSame(3, $sent['security']);
+    }
+
+    #[Test]
+    public function an_explicit_level_replaces_the_one_a_release_has(): void
+    {
+        // None is 0, and still has to be sent: it is how a level is taken off.
+        foreach (['critical' => 4, 'none' => 0] as $name => $level) {
+            $http = new FakeTransport([
+                self::releaseList([['id' => 42, 'version' => '1.2.0', 'ordering' => 9, 'security' => '3']]),
+                self::ok(['data' => ['attributes' => ['id' => 42]]]),
+            ]);
+
+            self::publisher($http)->upsertRelease(
+                self::release('1.2.0', ['security' => ArsPublisher::securityLevel($name)])
+            );
+
+            $sent = json_decode((string) $http->calls[1]['body'], true);
+
+            self::assertSame($level, $sent['security'], "-s {$name}");
+        }
+    }
+
+    #[Test]
+    public function an_ars_without_the_security_field_is_never_sent_one(): void
+    {
+        // An ARS without CWM's fork returns no such attribute. Sending null, or
+        // inventing a level, would be worse than leaving it out.
+        $http = new FakeTransport([
+            self::releaseList([['id' => 42, 'version' => '1.2.0', 'ordering' => 9]]),
+            self::ok(['data' => ['attributes' => ['id' => 42]]]),
+        ]);
+
+        self::publisher($http)->upsertRelease(self::release('1.2.0'));
+
+        $sent = json_decode((string) $http->calls[1]['body'], true);
+
+        self::assertArrayNotHasKey('security', $sent);
+    }
+
+    #[Test]
+    public function a_new_release_is_sent_a_level_only_when_one_is_given(): void
+    {
+        foreach ([null, 3] as $level) {
+            $http = new FakeTransport([
+                self::releaseList([]),
+                self::releaseList([['id' => 5, 'version' => '1.1.0', 'ordering' => 300]]),
+                self::ok(['data' => ['attributes' => ['id' => 77]]]),
+            ]);
+
+            $release = $level === null ? self::release('1.2.0') : self::release('1.2.0', ['security' => $level]);
+
+            self::publisher($http)->upsertRelease($release);
+
+            $sent = json_decode((string) $http->calls[2]['body'], true);
+
+            if ($level === null) {
+                self::assertArrayNotHasKey('security', $sent, 'Without a level, ARS applies its default.');
+            } else {
+                self::assertSame($level, $sent['security']);
+            }
+        }
+    }
+
+    #[Test]
     public function reorder_numbers_newest_first_in_strides(): void
     {
         // Newest gets the lowest ordering because that is what ARS reads as

@@ -23,6 +23,7 @@
 #   release.sh                      # prompts for version
 #   release.sh 1.2.3 --dry-run      # print the plan, change nothing
 #   release.sh 1.2.3 --skip-tests   # release without the test:release gate
+#   release.sh 1.2.3 --security high  # a security release, flagged in ARS
 #
 # Dry run:
 #   --dry-run (-n) walks the whole pipeline and writes nothing: no manifest
@@ -116,6 +117,8 @@ source "${SCRIPT_DIR}/lib/dryrun.sh"
 source "${SCRIPT_DIR}/lib/testgate.sh"
 # shellcheck source=lib/pr.sh
 source "${SCRIPT_DIR}/lib/pr.sh"
+# shellcheck source=lib/ars.sh
+source "${SCRIPT_DIR}/lib/ars.sh"
 PROJECT_ROOT="$(pwd)"
 
 # --- Parse flags ---
@@ -130,6 +133,7 @@ cwm-release — full release pipeline for a CWM Joomla extension.
 
 Usage:
   composer release -- <version> [--dry-run|-n] [--skip-tests] [--tag-only] [--pr]
+                                  [--security <level>]
   composer release                  # prompts for the version
 
 Options:
@@ -144,11 +148,25 @@ Options:
                     tagged and published, and versions.json follows in a pull
                     request of its own. release.viaPullRequest in
                     cwm-build.config.json turns it on for every run.
+  --security <level>
+                    Mark the ARS release as a security release: none, low,
+                    medium, high or critical. Joomla 6.2 and later flag it in
+                    Extensions: Update. Without it a new release is None, and
+                    re-releasing a version keeps the level ARS has.
+                    ARS_SECURITY is ignored here, so a value left exported
+                    cannot flag a release by accident.
   -h, --help        Show this and exit.
 USAGE
 }
 
 if ! cwm_parse_dry_run "$@"; then
+    if [ -n "$CWM_BAD_MESSAGE" ]; then
+        echo "Error: ${CWM_BAD_MESSAGE}" >&2
+        echo >&2
+        usage >&2
+        exit 1
+    fi
+
     echo "Error: unknown option '${CWM_BAD_FLAG}'." >&2
     echo >&2
     usage >&2
@@ -164,7 +182,26 @@ DRY_RUN="$CWM_DRY_RUN"
 SKIP_TESTS="$CWM_SKIP_TESTS"
 TAG_ONLY="$CWM_TAG_ONLY"
 PR_FLAG="$CWM_PR"
+SECURITY="$CWM_SECURITY"
 set -- "${CWM_ARGS[@]+"${CWM_ARGS[@]}"}"
+
+# The ARS security level comes from --security alone. ars-publish.sh also reads
+# ARS_SECURITY, and step 7 inherits this environment, so a value left exported
+# from an earlier release would otherwise flag this one too, without a word.
+if [ -n "${ARS_SECURITY:-}" ]; then
+    echo "WARNING: ignoring ARS_SECURITY=${ARS_SECURITY}. cwm-release takes the level from --security only."
+    unset ARS_SECURITY
+fi
+
+# Checked here, before the test gate's minutes, so a mistyped level costs nothing.
+if [ -n "$SECURITY" ]; then
+    if [ "$TAG_ONLY" = "1" ]; then
+        echo "Error: --security sets the ARS release's level, and --tag-only publishes nothing to ARS." >&2
+        exit 1
+    fi
+
+    cwm_ars_security_level "$SECURITY" > /dev/null || exit 1
+fi
 
 CONFIG_FILE="${PROJECT_ROOT}/cwm-build.config.json"
 
@@ -556,6 +593,21 @@ fi
 # notes' bullets but not their paragraphs or categories. A warning rather than
 # a stop: an entry generated from notes is still better than none.
 PREFLIGHT_NOTES=$(cwm_resolve_notes_file "$(read_config "release.notesFile")" "$VERSION" || true)
+
+# --- Pre-flight: the ARS security level ---
+# In every mode, PR and dry run included. A release whose notes have a security
+# section but no --security goes out as None, which is how 10.7.10 shipped
+# seven advisory fixes unflagged; a warning rather than a stop, since the notes
+# may only mention a hardening.
+if [ "$TAG_ONLY" != "1" ]; then
+    if [ -n "$SECURITY" ]; then
+        echo "[pre-flight] ARS security level: ${SECURITY} (from --security)."
+    elif cwm_notes_have_security_section "$PREFLIGHT_NOTES"; then
+        echo "[pre-flight] WARNING: ${PREFLIGHT_NOTES} has a security section, but no --security level was given."
+        echo "  A new ARS release would be None, so Joomla 6.2 and later would not flag it as a security release."
+        echo "  Re-run with --security <none|low|medium|high|critical> to set it."
+    fi
+fi
 if [ "$TAG_ONLY" != "1" ] && [ "$PR_MODE" != "1" ] && [ -n "$PREFLIGHT_NOTES" ] && cwm_changelog_needs_entry "$PREFLIGHT_CHANGELOG" "$VERSION"; then
     echo "[pre-flight] WARNING: ${PREFLIGHT_CHANGELOG} has no ${VERSION} entry to go with ${PREFLIGHT_NOTES}."
     echo "  Step 6 would generate one from the notes' bullets alone, without their paragraphs or categories."
@@ -1036,7 +1088,11 @@ if [ "$TAG_ONLY" = "1" ]; then
 elif [ -n "$ARS_ENDPOINT" ]; then
     # The GitHub release now carries the hand-written notes plus the generated
     # list, so ARS reads them back from there and both pages agree.
-    cwm_mutate bash "${TOOLS_DIR}/scripts/ars-publish.sh" -v "$VERSION" -f "${ARTIFACTS[0]}" || ARS_FAILED=$?
+    ARS_ARGS=(-v "$VERSION" -f "${ARTIFACTS[0]}")
+    if [ -n "$SECURITY" ]; then
+        ARS_ARGS+=(-s "$SECURITY")
+    fi
+    cwm_mutate bash "${TOOLS_DIR}/scripts/ars-publish.sh" "${ARS_ARGS[@]}" || ARS_FAILED=$?
     if [ "$ARS_FAILED" -ne 0 ]; then
         echo "  ✗ ARS publish failed (exit ${ARS_FAILED}). Continuing: step 8 records what"
         echo "    already happened and must not be skipped over this. Details at the end."
