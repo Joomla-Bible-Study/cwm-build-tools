@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **`vendorCheck.hold`: packages kept on their current major.** `vendor:check`
+  failed forever on a major kept back on purpose, such as Proclaim's phpmd and
+  pdepend on 2.x, so its weekly tracking issue could never close.
+  - **Held:** a package named in `vendorCheck.hold`, with its reason, shows its
+    next major as `⏸ held` and doesn't fail the check.
+  - **Still counted:** an update inside the held major still fails it, so a
+    hold can't hide a patch. Composer is asked with `--minor-only`; for npm,
+    the range's `wanted` version decides.
+  - **Never held:** bundled `vendors[]` libraries, which ship to end users, and
+    security advisories.
+
 ## [1.49.1] - 2026-12-08
 
 ### Fixed

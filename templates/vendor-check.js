@@ -22,6 +22,13 @@
  *                        skip auto-discovery entirely.
  *     maxDepth           int, default 6. Auto-discovery depth limit.
  *     ignore[]           advisory IDs to suppress (e.g. "GHSA-xxxx-xxxx-xxxx").
+ *   vendorCheck {}       optional
+ *     hold {}            package name -> reason, for a dev dependency or Composer
+ *                        package deliberately kept on its current major. Its next
+ *                        major shows as "held" and does not set the exit code; an
+ *                        update inside the major still does, so a hold can never
+ *                        hide a patch. Bundled vendors[] libraries ship to end
+ *                        users and are never held. Advisories are never held.
  *
  * If vendors[] is empty or missing, only sections 2-4 are reported.
  *
@@ -50,6 +57,7 @@ const CONFIG      = readJson(path.join(ROOT, 'cwm-build.config.json')) || {};
 const VENDOR_LIST = (CONFIG.vendors || []);
 const SECURITY    = (CONFIG.security || {});
 const IGNORED     = new Set(SECURITY.ignore || []);
+const HOLDS       = ((CONFIG.vendorCheck || {}).hold) || {};
 
 const DEFAULT_MAX_DEPTH = 6;
 const TIMEOUT_MS        = 60000;
@@ -239,6 +247,48 @@ function checkVendors() {
     return hasUpdates;
 }
 
+/** The major version of a version string such as "v2.15.0", or NaN. */
+function majorOf(version) {
+    const match = /^v?(\d+)/.exec(String(version || ''));
+
+    return match ? Number(match[1]) : NaN;
+}
+
+/**
+ * How an outdated package's row reads, given vendorCheck.hold.
+ *
+ * A hold keeps a package on its current major. An update inside that major
+ * still counts, so a hold never hides a patch; only a newer major is held.
+ *
+ * @param {string}      name             Package name.
+ * @param {string}      current          Installed version.
+ * @param {string}      latest           Newest version of all.
+ * @param {string|null} sameMajorLatest  Newest version inside the current major, or null.
+ * @returns {{status: string, counts: boolean, latest: string}}
+ */
+function heldStatus(name, current, latest, sameMajorLatest) {
+    if (!Object.prototype.hasOwnProperty.call(HOLDS, name)) {
+        return { status: '✗ Update', counts: true, latest };
+    }
+
+    if (sameMajorLatest && sameMajorLatest !== current) {
+        return { status: '✗ Update', counts: true, latest: sameMajorLatest };
+    }
+
+    if (majorOf(latest) > majorOf(current)) {
+        return { status: '⏸ held', counts: false, latest };
+    }
+
+    return { status: '✗ Update', counts: true, latest };
+}
+
+/** Say why each held package in a table is held. */
+function printHolds(names) {
+    for (const name of names) {
+        console.log(`  ⏸ ${name} is held on its current major: ${HOLDS[name]}`);
+    }
+}
+
 function checkDevDependencies() {
     console.log('\nDev Dependencies (build tools)');
 
@@ -250,12 +300,22 @@ function checkDevDependencies() {
 
     let hasUpdates = false;
     const rows = [];
+    const held = [];
 
     for (const pkg of allDevDeps) {
         const info = outdated[pkg];
         if (info) {
-            hasUpdates = true;
-            rows.push([pkg, info.current || '?', info.latest || '?', '✗ Update']);
+            // npm's "wanted" is the newest version the package.json range
+            // allows: an update inside the held major when it isn't current.
+            const row = heldStatus(pkg, info.current || '?', info.latest || '?', info.wanted || null);
+
+            if (row.counts) {
+                hasUpdates = true;
+            } else {
+                held.push(pkg);
+            }
+
+            rows.push([pkg, info.current || '?', row.latest || '?', row.status]);
         }
     }
 
@@ -264,11 +324,12 @@ function checkDevDependencies() {
     }
 
     renderTable(['Package', 'Current', 'Latest', 'Status'], rows);
+    printHolds(held);
     return hasUpdates;
 }
 
-function composerOutdated(cwd) {
-    const data = parseJson(runFile('composer', ['outdated', '--direct', '--format=json'], { cwd, allowFailure: true }));
+function composerOutdated(cwd, extra = []) {
+    const data = parseJson(runFile('composer', ['outdated', '--direct', ...extra, '--format=json'], { cwd, allowFailure: true }));
     return (data && data.installed) || [];
 }
 
@@ -287,23 +348,43 @@ function checkPhpDependencies(nestedProjects) {
     let hasUpdates   = false;
     let hasSubmodule = false;
     const rows       = [];
+    const held       = [];
 
     for (const scope of scopes) {
+        // Asked only when a held package is outdated: whether an update inside
+        // its current major exists, which plain `outdated` doesn't say.
+        let minorOnly = null;
+
         for (const p of composerOutdated(scope.cwd)) {
+            let row = { status: 'ℹ submodule', counts: false, latest: p.latest || '?' };
+
+            if (scope.owned) {
+                let sameMajor = null;
+
+                if (Object.prototype.hasOwnProperty.call(HOLDS, p.name)) {
+                    minorOnly = minorOnly || composerOutdated(scope.cwd, ['--minor-only']);
+                    sameMajor = (minorOnly.find(m => m.name === p.name) || {}).latest || null;
+                }
+
+                row = heldStatus(p.name, p.version || '?', p.latest || '?', sameMajor);
+            }
+
             // Only an update this repository can actually make sets the exit
             // code. A submodule's dependencies update when that project does.
-            if (scope.owned) {
+            if (!scope.owned) {
+                hasSubmodule = true;
+            } else if (row.counts) {
                 hasUpdates = true;
             } else {
-                hasSubmodule = true;
+                held.push(p.name);
             }
 
             rows.push([
                 scope.label,
                 p.name,
                 p.version || '?',
-                p.latest || '?',
-                scope.owned ? '✗ Update' : 'ℹ submodule',
+                row.latest,
+                row.status,
             ]);
         }
     }
@@ -313,6 +394,7 @@ function checkPhpDependencies(nestedProjects) {
     }
 
     renderTable(['Scope', 'Package', 'Current', 'Latest', 'Status'], rows);
+    printHolds(held);
 
     if (hasSubmodule) {
         console.log('  ℹ submodule rows belong to another repository. They move when that');
