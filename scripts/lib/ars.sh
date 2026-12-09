@@ -87,6 +87,37 @@ sys.exit(0 if ok else 1)
 " "$1" 2>/dev/null
 }
 
+# The number ARS stores for a release's security severity.
+#
+# CWM's ARS fork adds a `security` field to releases: 0 None, 1 Low, 2 Medium,
+# 3 High and 4 Critical. Above 0, the update stream emits <security>N</security>
+# and Joomla 6.2 and later flag the update as a security release. The names are
+# what an operator types; ArsPublisher::securityLevel() holds the same map, and
+# both refuse anything else rather than store a level nobody asked for.
+#
+# Arguments:
+#   $1  A level name, in any case: none, low, medium, high or critical.
+#
+# Outputs:
+#   The number on stdout; the reason for a refusal on stderr.
+#
+# Returns:
+#   0 for a known name, 1 otherwise.
+cwm_ars_security_level() {
+    case "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')" in
+        none)     echo 0 ;;
+        low)      echo 1 ;;
+        medium)   echo 2 ;;
+        high)     echo 3 ;;
+        critical) echo 4 ;;
+        *)
+            echo "Error: unknown security level '$1'. Use none, low, medium, high or critical." >&2
+
+            return 1
+            ;;
+    esac
+}
+
 # Whether a local artifact is byte-identical to the asset users will download.
 #
 # ARS items of `type: link` point at the GitHub release asset, so the bytes a

@@ -100,6 +100,15 @@ final class ArsPublisher
     public const MATURITIES = ['alpha', 'beta', 'rc', 'stable'];
 
     /**
+     * Security severities by name, as CWM's ARS fork stores them.
+     *
+     * Above 0 the update stream emits `<security>N</security>`, and Joomla 6.2
+     * and later flag the update as a security release. lib/ars.sh's
+     * cwm_ars_security_level() holds the same map for the shell's early check.
+     */
+    public const SECURITY_LEVELS = ['none' => 0, 'low' => 1, 'medium' => 2, 'high' => 3, 'critical' => 4];
+
+    /**
      * Rows requested per lookup. The API defaults to 20, which is fewer than
      * the releases in an active category and is not ordered by anything
      * useful, so the wanted version can simply fall outside the window.
@@ -227,6 +236,13 @@ final class ArsPublisher
             // the release silently jumps to 0. Re-publishing a version to fix
             // its notes would otherwise drag it to the front of its category.
             $release['ordering'] ??= $existing['ordering'];
+
+            // The same applies to the security severity, which a re-publish to
+            // correct the notes would otherwise put back to None. Keyed on
+            // presence, not value: an explicit 0 ("none") must still be sent.
+            if (!\array_key_exists('security', $release) && $existing['security'] !== null) {
+                $release['security'] = $existing['security'];
+            }
 
             // ReleaseTable::check() is a full-record check; PATCHing a subset
             // is how fields get reset to defaults. The caller passes the whole
@@ -530,13 +546,15 @@ final class ArsPublisher
     }
 
     /**
-     * The id and current ordering of the release with exactly this version.
+     * The id, ordering and security level of the release with exactly this version.
      *
-     * `ordering` comes back with the id because the update path has to send it
-     * again to keep it — see the note in {@see upsertRelease}. Reading it here
-     * keeps that to the one lookup the upsert already performs.
+     * `ordering` and `security` come back with the id because the update path
+     * has to send them again to keep them — see the note in {@see upsertRelease}.
+     * Reading them here keeps that to the one lookup the upsert already performs.
+     * `security` is null when the API returns no such field, as an ARS without
+     * CWM's fork does.
      *
-     * @return array{id: int, ordering: int}|null
+     * @return array{id: int, ordering: int, security: ?int}|null
      */
     public function findRelease(int $categoryId, string $version): ?array
     {
@@ -555,6 +573,10 @@ final class ArsPublisher
                 return [
                     'id'       => (int) $attributes['id'],
                     'ordering' => (int) ($attributes['ordering'] ?? 0),
+                    // The API returns the column as a string, such as "3".
+                    'security' => isset($attributes['security']) && is_numeric($attributes['security'])
+                        ? (int) $attributes['security']
+                        : null,
                 ];
             }
         }
@@ -607,6 +629,39 @@ final class ArsPublisher
                 $maturity
             ));
         }
+    }
+
+    /**
+     * The number ARS stores for a security severity name.
+     *
+     * An unknown name is refused: a level nobody asked for would either flag an
+     * ordinary update as a security release or hide one that is.
+     *
+     * @param  string $name none, low, medium, high or critical, in any case.
+     *
+     * @throws \InvalidArgumentException
+     */
+    public static function securityLevel(string $name): int
+    {
+        $level = self::SECURITY_LEVELS[strtolower(trim($name))] ?? null;
+
+        if ($level === null) {
+            throw new \InvalidArgumentException(sprintf(
+                'Unknown ARS security level "%s". Use one of %s.',
+                $name,
+                implode(', ', array_keys(self::SECURITY_LEVELS))
+            ));
+        }
+
+        return $level;
+    }
+
+    /**
+     * The name of a stored security severity, for messages.
+     */
+    public static function securityName(int $level): string
+    {
+        return (string) (array_search($level, self::SECURITY_LEVELS, true) ?: "level {$level}");
     }
 
     /**

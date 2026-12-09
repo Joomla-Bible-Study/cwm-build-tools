@@ -195,6 +195,29 @@ stay in the project. `UpdateStreamVerifier::entriesFor()` returns the parsed
 entries in document order with their positions, so a project asserts on top
 rather than forking the fetcher.
 
+## Security releases
+
+CWM's ARS fork gives each release a security severity: none, low, medium, high
+or critical. Above none, the update stream emits `<security>N</security>`, and
+Joomla 6.2 and later flag the update as a security release in Extensions:
+Update and on the Home Dashboard.
+
+```bash
+composer cwm-release -- X.Y.Z --security high
+```
+
+- **Set it with `--security`.** Without it a new release is None. Pre-flight
+  warns when the hand-written notes have a "Security" or "Security fixes"
+  section but no level was given.
+- **Re-releasing keeps the level.** Re-running `cwm-ars-publish` for a version
+  that exists, to correct its notes for example, sends back the level the
+  release has. Pass `-s` to change it; `-s none` takes it off.
+- **`ARS_SECURITY` is for one-off `cwm-ars-publish` runs.** `cwm-release`
+  ignores it, with a warning, so a value left exported can't flag a later
+  release. `cwm-ars-publish` prints the level it uses and where it came from.
+- **The level is read back after publishing.** An ARS without the fork drops
+  the field without a word, so a level ARS didn't store is reported.
+
 ## Tag-only releases
 
 Some versions carry nothing worth offering on their own: dependency bumps,
