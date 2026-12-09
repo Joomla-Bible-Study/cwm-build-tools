@@ -16,6 +16,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   - **Exit 1** on findings or when it finds no language files; `--warn` reports only. Consumers add it as `composer lint:language`.
 - **`run-lint-language` input for `joomla-package-ci.yml` and `joomla-library-ci.yml`.** It runs `composer lint:language`. Off by default, like `run-lint-js`, since a project needs the script first.
 
+### Fixed
+
+- **`cwm-sync-languages` writes a quote inside a translation as `\"`.**
+  - **The cause:** a translation engine returns plain quotes, such as the closing one in Czech „Local". The sync wrote them as they came, leaving an odd count that Joomla's language debug reports.
+  - **Now:** escaped, the value reads back exactly as written, so the next sync leaves it alone.
+  - **Existing files:** translations already written keep their plain quotes until they're retranslated or fixed by hand. `cwm-lint-language` lists them.
+
 ## [1.50.0] - 2026-12-08
 
 ### Added

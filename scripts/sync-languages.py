@@ -770,6 +770,19 @@ def normalize_ini_value(value):
 
     return value.split(';', 1)[0].rstrip()
 
+def escape_ini_quotes(value):
+    r"""
+    Escape each double quote that isn't escaped already.
+
+    Joomla reads language files in PHP's raw INI mode and turns \" into " and
+    nothing else, so \" is the only way to put a quote inside a value. A
+    translation engine returns plain quotes, such as the closing one in Czech
+    „Local". Written as they come, they leave an odd count that Joomla's
+    language debug reports. Escaped, the value reads back exactly as written,
+    so the next sync leaves it alone.
+    """
+    return re.sub(r'(?<!\\)"', r'\\"', value)
+
 def get_language_dirs(base_path):
     """
     Returns a list of language directories in the given base path.
@@ -989,6 +1002,7 @@ def sync_keys(source_file, target_file, target_lang=None, file_key=None):
 
             # Map translations
             for key, translated in zip(keys_to_translate, translated_texts):
+                translated = escape_ini_quotes(translated) if translated else translated
                 if translated and translated != source_map[key]:
                     translations[key] = translated
 
@@ -1312,7 +1326,8 @@ def repair_lost_terms(root_dir, write):
 
         google_lang = LANG_CODE_MAP.get(tag)
 
-        # Joomla's "_QQ_" stands for a double quote; an engine would mangle it.
+        # _QQ_ is no quote since Joomla 4, and cwm-lint-language reports it in the
+        # source. An engine would mangle the token, so leave such a string alone.
         todo = [k for k in lost if google_lang and '_QQ_' not in source_map[k]]
         unrepaired.extend(f'{rel}: {k}' for k in lost if k not in todo)
 
