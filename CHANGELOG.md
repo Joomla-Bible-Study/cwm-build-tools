@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.50.0] - 2026-12-08
+
 ### Added
 
 - **`vendorCheck.hold`: packages kept on their current major.** `vendor:check`
