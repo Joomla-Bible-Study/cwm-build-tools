@@ -84,6 +84,7 @@ cwm_parse_dry_run() {
             *)             CWM_ARGS+=("$arg") ;;
         esac
 
+        # shellcheck disable=SC2034  # CWM_BAD_FLAG/CWM_BAD_MESSAGE are read by release.sh, not this file
         case "$arg" in
             --security|--security=*)
                 if [ -z "$CWM_SECURITY" ]; then
