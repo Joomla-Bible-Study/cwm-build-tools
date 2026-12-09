@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.51.0] - 2026-12-09
+
 ### Added
 
 - **`cwm-lint-language`: language `.ini` files checked the way Joomla reads them.**
