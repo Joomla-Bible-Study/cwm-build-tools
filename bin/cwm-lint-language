@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+#
+# cwm-lint-language — check language .ini files the way Joomla reads them.
+#
+# Joomla parses a language file with PHP's raw INI parser and turns \" into "
+# and nothing else; a parse warning drops the whole file. This reports each
+# line Joomla would show wrong, or that its language debug mode reports.
+#
+# Usage from a consuming project:
+#   composer lint:language
+#   composer lint:language -- --warn
+#   composer lint:language -- --help
+#
+set -euo pipefail
+
+TOOLS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+exec php "${TOOLS_DIR}/scripts/lint-language.php" "$@"

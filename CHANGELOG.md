@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **`cwm-lint-language`: language `.ini` files checked the way Joomla reads them.**
+  - **Joomla's parse:** PHP's raw INI parser, then `\"` becomes `"` and nothing else. A parse warning drops the whole file. The lint runs that parse and Joomla's language-debug checks: quote count, the `KEY="value"` format and reserved keys.
+  - **What else it flags:** `_QQ_`, which shows as typed since Joomla 4; two quotes in a row inside a value; a key set twice; and bytes that aren't UTF-8.
+  - **Which files:** every `.ini` inside a `language` folder, skipping `vendor/`, `node_modules/`, `.git/`, `tests/`, `libraries/` and `dist/`, plus `lint.skip[]` and `lint.excludeDirs[]`. `lint.languagePaths[]` narrows the search.
+  - **Exit 1** on findings or when it finds no language files; `--warn` reports only. Consumers add it as `composer lint:language`.
+- **`run-lint-language` input for `joomla-package-ci.yml` and `joomla-library-ci.yml`.** It runs `composer lint:language`. Off by default, like `run-lint-js`, since a project needs the script first.
+
 ## [1.50.0] - 2026-12-08
 
 ### Added

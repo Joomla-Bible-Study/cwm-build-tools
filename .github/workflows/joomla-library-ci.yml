@@ -87,6 +87,11 @@ on:
         required: false
         type: boolean
         default: false
+      run-lint-language:
+        description: 'Whether to run composer lint:language (cwm-lint-language), which checks language .ini files the way Joomla reads them. Off by default: a project without the script would fail on it. Turn it on per project once the script exists and its findings are fixed.'
+        required: false
+        type: boolean
+        default: false
       run-schema-replay:
         description: 'Whether to run composer schema-replay against a scratch MySQL. Off by default: it needs a schemaReplay block in cwm-build.config.json and a committed baseline, and a project without them would fail on it. Runs as its own job, so the MySQL service only starts for projects that opt in.'
         required: false
@@ -195,6 +200,10 @@ jobs:
       - name: Run PHP CS Fixer (dry-run)
         if: ${{ inputs.run-lint }}
         run: composer lint
+
+      - name: Check language files
+        if: ${{ inputs.run-lint-language }}
+        run: composer lint:language
 
       - name: Run ESLint
         if: ${{ inputs.run-lint-js }}
