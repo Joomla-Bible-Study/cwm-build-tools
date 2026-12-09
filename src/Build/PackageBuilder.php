@@ -687,11 +687,42 @@ final class PackageBuilder
         );
 
         foreach ($iterator as $file) {
+            // A symlink is skipped, and says so. The ones source trees hold are
+            // dev-site links (composer link, cwm-link) to a manifest or installer
+            // script that is packaged from its real path. Following one would make
+            // a local build differ from CI's, which never has them, and add a
+            // second manifest under admin/, where Joomla's installer also looks.
+            // Naming one by its target, as this did, gave a link pointing above
+            // the root a sliced name such as ".php".
+            if ($file->isLink()) {
+                $link = str_replace('\\', '/', substr($file->getPathname(), \strlen(rtrim($sourcePath, '/\\')) + 1));
+
+                // Reported only where its path would have been packaged. Links
+                // under an excluded path, such as node_modules/.bin, surprise nobody.
+                if ($this->shouldInclude($link)) {
+                    echo '  SKIP symlink: ' . ($zipPrefix === '' ? $link : rtrim($zipPrefix, '/') . '/' . $link)
+                        . ' -> ' . readlink($file->getPathname()) . "\n";
+                }
+
+                continue;
+            }
+
             if (!$file->isFile()) {
                 continue;
             }
 
             $filePath = $file->getRealPath();
+
+            // With links skipped this can't happen; if it does, a sliced entry
+            // name would look like a correct build until someone installed it.
+            if ($filePath === false || !str_starts_with($filePath, $sourceReal . DIRECTORY_SEPARATOR)) {
+                throw new \RuntimeException(sprintf(
+                    'Refusing to package %s: it resolves outside %s, so it has no name inside the package.',
+                    $file->getPathname(),
+                    $sourceReal
+                ));
+            }
+
             // Normalize separators to forward-slash so cross-platform
             // patterns and globs match on Windows too.
             $relativePath = str_replace('\\', '/', substr($filePath, strlen($sourceReal) + 1));

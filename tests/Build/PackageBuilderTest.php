@@ -1241,6 +1241,89 @@ final class PackageBuilderTest extends TestCase
         ];
     }
 
+    #[Test]
+    public function aSymlinkAboveTheSourceRootIsSkippedNotSliced(): void
+    {
+        // composer link's shape: the manifest and installer script live at the
+        // repository root and are symlinked into admin/. Packaging admin/ named
+        // each link by its target, cut at the admin/ root's length: ".php".
+        $this->writeManifest('example.xml', '1.0.0');
+        $this->writeFile('script.php', '<?php // installer');
+        $this->writeFile('admin/services/provider.php', '<?php // provider');
+        symlink('../script.php', $this->tmpDir . '/admin/script.php');
+        symlink('../example.xml', $this->tmpDir . '/admin/example.xml');
+
+        $builder = new PackageBuilder($this->adminOnlyConfig(), $this->tmpDir);
+
+        $this->expectOutputRegex(
+            '/^(?=.*SKIP symlink: admin\/script\.php -> \.\.\/script\.php)(?=.*SKIP symlink: admin\/example\.xml -> \.\.\/example\.xml)/s'
+        );
+
+        $entries = $this->zipEntries($builder->build());
+        sort($entries);
+
+        // The manifest and script at the root, where the builder puts them, and
+        // nothing sliced from the links.
+        $this->assertSame(['admin/services/provider.php', 'example.xml', 'script.php'], $entries);
+    }
+
+    #[Test]
+    public function aSymlinkInsideTheSourceRootIsReportedNotPackagedTwice(): void
+    {
+        // The same link when the walk starts at the repository root, as
+        // LivingWord's build does. It was named by its target, so it rewrote
+        // the root manifest's entry and was never reported.
+        $this->writeManifest('proclaim.xml', '1.0.0');
+        $this->writeFile('admin/src/Example.php', '<?php // class');
+        symlink('../proclaim.xml', $this->tmpDir . '/admin/proclaim.xml');
+        // Excluded anyway, so not worth a line in every local build's output.
+        $this->writeFile('node_modules/tool/cli.js', '// cli');
+        mkdir($this->tmpDir . '/node_modules/.bin');
+        symlink('../tool/cli.js', $this->tmpDir . '/node_modules/.bin/tool');
+
+        $builder = new PackageBuilder($this->makeProclaimConfig(['build', 'node_modules']), $this->tmpDir);
+
+        $this->expectOutputRegex('/^(?!.*node_modules)(?=.*SKIP symlink: admin\/proclaim\.xml -> \.\.\/proclaim\.xml)/s');
+
+        $entries = $this->zipEntries($builder->build());
+
+        $this->assertSame(1, \count(array_keys($entries, 'proclaim.xml', true)), 'The manifest once, at the root.');
+        $this->assertNotContains('admin/proclaim.xml', $entries, 'No second manifest where Joomla also looks.');
+        $this->assertContains('admin/src/Example.php', $entries);
+    }
+
+    #[Test]
+    public function aSymlinkedDirectoryIsReportedNotWalked(): void
+    {
+        $this->writeManifest('example.xml', '1.0.0');
+        $this->writeFile('admin/services/provider.php', '<?php // provider');
+        $this->writeFile('shared/helper.php', '<?php // shared');
+        symlink('../shared', $this->tmpDir . '/admin/shared');
+
+        $builder = new PackageBuilder($this->adminOnlyConfig(), $this->tmpDir);
+
+        $this->expectOutputRegex('/SKIP symlink: admin\/shared -> \.\.\/shared/');
+
+        foreach ($this->zipEntries($builder->build()) as $entry) {
+            $this->assertStringNotContainsString('helper.php', $entry);
+        }
+    }
+
+    /**
+     * A component build that walks admin/ alone, with the manifest and
+     * installer script added from the repository root.
+     */
+    private function adminOnlyConfig(): BuildConfig
+    {
+        return BuildConfig::fromArray([
+            'outputDir'  => 'build/dist',
+            'outputName' => 'com_example-{version}.zip',
+            'manifest'   => 'example.xml',
+            'scriptFile' => 'script.php',
+            'sources'    => [['from' => 'admin', 'to' => 'admin']],
+        ]);
+    }
+
     private function makeLibConfig(): BuildConfig
     {
         return BuildConfig::fromArray($this->libConfigArray());

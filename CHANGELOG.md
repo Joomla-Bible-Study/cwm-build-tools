@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A symlink in a packaged directory no longer gets a corrupt entry name.**
+  `PackageBuilder` named each file by the path it resolves to, cut at the
+  source root's length. A link pointing above that root was written as
+  `admin/.php`; `composer link` creates such a link, `admin/script.php ->
+  ../script.php`. cwmconnect worked around it with `excludePaths` entries for
+  `.php` and `nect.xml`, which can now go.
+  - **Skipped and reported:** symlinks are skipped, and reported where their
+    path would otherwise have been packaged, such as
+    `SKIP symlink: admin/script.php -> ../script.php`.
+  - **Why skip:** they are dev-site links to files packaged from their real
+    paths. Following them would make a local build differ from CI's, and add
+    a second manifest under `admin/`.
+  - **Outside the root:** a file that resolves outside its source root now
+    stops the build, instead of being packaged under a sliced name.
+
 ## [1.49.0] - 2026-12-08
 
 ### Added

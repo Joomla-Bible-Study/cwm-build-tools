@@ -161,6 +161,8 @@ Consumed by `cwm-build` / `cwm-package`.
 | `verifyMediaFreshness` | `true` to additionally fail the build when a file in `output` is *older* than the source it was built from. Reuses the `verifyMediaSources` pairs. See below. |
 | `versionPrompt` | `{ enabled, timeout }` for the interactive 3-way version prompt. |
 
+**Symlinks are never packaged.** The ones a source tree holds are dev-site links, made by `composer link` or `cwm-link`, to a manifest or installer script that ships from its real path. Following them would make a local build differ from a CI build of the same commit, since CI never has them. The build prints `SKIP symlink: admin/script.php -> ../script.php` for each one whose path would otherwise have been packaged. A file that resolves outside its source root stops the build.
+
 #### `verifyMediaSources` — catch build output that outlived its source
 
 `verifyAssets` catches an asset the manifest references that the build never
