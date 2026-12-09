@@ -148,6 +148,16 @@ try {
         'environments'      => $environments,
     ];
 
+    // Before the first write, like the stream check below: an unpublished
+    // category keeps every release in it out of the update stream.
+    $categoryWarning = $publisher->assertCategoryPublished($categoryId);
+
+    if ($categoryWarning === null) {
+        printf("ARS category %d is published.\n", $categoryId);
+    } else {
+        fwrite(\STDERR, "Warning: {$categoryWarning}\n");
+    }
+
     // Before the first write: a stream serving the wrong extension publishes a
     // release no site is offered, and its first release is where that happens.
     $packageManifest = (string) $config->get('manifests.package', '');

@@ -246,6 +246,70 @@ final class ArsPublisherTest extends TestCase
     }
 
     #[Test]
+    public function a_published_category_passes(): void
+    {
+        $http = new FakeTransport([self::ok(['data' => ['attributes' => self::category()]])]);
+
+        self::assertNull(self::publisher($http)->assertCategoryPublished(7));
+        self::assertSame('GET', $http->calls[0]['method']);
+        self::assertStringEndsWith('/categories/7', $http->calls[0]['url']);
+    }
+
+    #[Test]
+    public function an_unpublished_category_is_refused_before_anything_is_written(): void
+    {
+        // cwmconnect 2.0.0 went into a category unpublished since its Joomla 3
+        // product was retired, and the update stream left the release out.
+        foreach (['0', '-2'] as $state) {
+            $http = new FakeTransport([self::ok(['data' => ['attributes' => self::category([
+                'id'           => 2,
+                'title'        => 'Connect',
+                'published'    => $state,
+                'is_supported' => '0',
+            ])]])]);
+
+            try {
+                self::publisher($http)->assertCategoryPublished(2);
+                self::fail("Published into a category whose state is {$state}.");
+            } catch (\RuntimeException $e) {
+                foreach (["ARS category 2 ('Connect') is unpublished", 'Nothing was published', 'Categories'] as $part) {
+                    self::assertStringContainsString($part, $e->getMessage());
+                }
+            }
+
+            self::assertCount(1, $http->calls, 'Only the read went out.');
+        }
+    }
+
+    #[Test]
+    public function an_unsupported_category_only_warns(): void
+    {
+        // The stream doesn't filter on it, but no live category carries it.
+        $warning = self::publisher(new FakeTransport([self::ok(['data' => ['attributes' => self::category(['is_supported' => '0'])]])]))
+            ->assertCategoryPublished(7);
+
+        self::assertIsString($warning);
+        self::assertStringContainsString('unsupported', $warning);
+        self::assertStringContainsString('ars.categoryId', $warning);
+    }
+
+    #[Test]
+    public function a_category_that_cannot_be_read_warns_rather_than_refuses(): void
+    {
+        foreach ([404, 403, 500] as $status) {
+            $warning = self::publisher(new FakeTransport([new HttpResponse($status, '{}')]))->assertCategoryPublished(7);
+
+            self::assertIsString($warning);
+            self::assertStringContainsString("ARS category 7 could not be read (HTTP {$status})", $warning);
+        }
+
+        self::assertStringContainsString(
+            'unreadable',
+            (string) self::publisher(new FakeTransport([new HttpResponse(200, '<html>maintenance</html>')]))->assertCategoryPublished(7)
+        );
+    }
+
+    #[Test]
     public function security_levels_are_the_five_ars_stores(): void
     {
         self::assertSame(0, ArsPublisher::securityLevel('none'));
@@ -996,6 +1060,22 @@ final class ArsPublisherTest extends TestCase
     private static function publisher(HttpTransport $http, ?string $timezone = null): ArsPublisher
     {
         return new ArsPublisher(self::ENDPOINT, 'secret-token', $http, ArsPublisher::userTimezone($timezone));
+    }
+
+    /**
+     * A category's attributes, as the API returns them, published and supported.
+     *
+     * @param  array<string, mixed> $overrides
+     * @return array<string, mixed>
+     */
+    private static function category(array $overrides = []): array
+    {
+        return $overrides + [
+            'id'           => 7,
+            'title'        => 'Example',
+            'published'    => '1',
+            'is_supported' => '1',
+        ];
     }
 
     /**

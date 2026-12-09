@@ -566,25 +566,14 @@ final class ArsPublisher
      */
     public function assertUpdateStreamServes(int $streamId, string $packageElement): ?string
     {
-        try {
-            $response = $this->http->request('GET', $this->apiBase . "/updatestreams/{$streamId}", $this->headers());
-        } catch (\Throwable $e) {
-            return sprintf('Update stream %d could not be read (%s), so its settings were not checked.', $streamId, $e->getMessage());
-        }
+        $attributes = $this->readAttributes(
+            "/updatestreams/{$streamId}",
+            "Update stream {$streamId}",
+            ' Some plg_webservices_ars versions do not serve /updatestreams.'
+        );
 
-        if (!$response->isSuccess()) {
-            return sprintf(
-                'Update stream %d could not be read (HTTP %d), so its settings were not checked.%s',
-                $streamId,
-                $response->status,
-                $response->status === 404 ? ' Some plg_webservices_ars versions do not serve /updatestreams.' : ''
-            );
-        }
-
-        $attributes = $response->json()['data']['attributes'] ?? null;
-
-        if (!\is_array($attributes)) {
-            return sprintf('Update stream %d came back unreadable, so its settings were not checked.', $streamId);
+        if (\is_string($attributes)) {
+            return $attributes;
         }
 
         $problems = self::streamMismatches($attributes, $packageElement);
@@ -600,6 +589,86 @@ final class ArsPublisher
             $packageElement,
             implode('; ', $problems)
         ));
+    }
+
+    /**
+     * Refuse to publish into an ARS category whose releases no stream serves.
+     *
+     * An update stream keeps an item only when the stream, the item, its release
+     * and its category are all published (UpdateModel's query). An unpublished
+     * category therefore empties the stream of every release in it, and the
+     * check after publishing can only see that the entry is missing. cwmconnect
+     * 2.0.0 went out that way, into a category unpublished when its Joomla 3
+     * product was retired.
+     *
+     * As with {@see assertUpdateStreamServes()}, only a category that was read
+     * and is unpublished stops the publish; a failed read warns.
+     *
+     * @return string|null A warning when the category couldn't be read or is
+     *                     marked unsupported; null when it is fine.
+     *
+     * @throws \RuntimeException When the category is unpublished.
+     */
+    public function assertCategoryPublished(int $categoryId): ?string
+    {
+        $attributes = $this->readAttributes("/categories/{$categoryId}", "ARS category {$categoryId}");
+
+        if (\is_string($attributes)) {
+            return $attributes;
+        }
+
+        $name = sprintf("ARS category %d ('%s')", $categoryId, (string) ($attributes['title'] ?? '?'));
+
+        if ((string) ($attributes['published'] ?? '') !== '1') {
+            throw new \RuntimeException(sprintf(
+                '%s is unpublished. An update stream leaves out every release in an unpublished category, so this '
+                . 'one would be offered to no site. Nothing was published. Publish the category in ARS '
+                . '(Akeeba Release System: Categories), then run cwm-ars-publish for this version again.',
+                $name
+            ));
+        }
+
+        // Not a filter the stream applies, but no category with live releases
+        // carries it: it marks a retired product, as category 2 was.
+        if ((string) ($attributes['is_supported'] ?? '1') === '0') {
+            return sprintf(
+                '%s is marked unsupported. That does not keep a release out of the update stream, but no category '
+                . 'with live releases is unsupported, so check that ars.categoryId names the right one.',
+                $name
+            );
+        }
+
+        return null;
+    }
+
+    /**
+     * One record's attributes from the API, or a warning saying why not.
+     *
+     * For the checks before the first write, where a failed read warns rather
+     * than refuses: a 403, a 5xx, a body that isn't JSON:API, or no answer.
+     *
+     * @return array<string, mixed>|string The attributes, or a warning.
+     */
+    private function readAttributes(string $path, string $what, string $notFoundNote = ''): array|string
+    {
+        try {
+            $response = $this->http->request('GET', $this->apiBase . $path, $this->headers());
+        } catch (\Throwable $e) {
+            return sprintf('%s could not be read (%s), so it was not checked.', $what, $e->getMessage());
+        }
+
+        if (!$response->isSuccess()) {
+            return sprintf(
+                '%s could not be read (HTTP %d), so it was not checked.%s',
+                $what,
+                $response->status,
+                $response->status === 404 ? $notFoundNote : ''
+            );
+        }
+
+        $attributes = $response->json()['data']['attributes'] ?? null;
+
+        return \is_array($attributes) ? $attributes : sprintf('%s came back unreadable, so it was not checked.', $what);
     }
 
     /**

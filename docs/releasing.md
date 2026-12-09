@@ -194,7 +194,14 @@ gets a notice instead.
 stream is likeliest to be wrong at its first release, before there is a feed to
 read. It reads the ARS update stream and stops before the first write when its
 element, type (`packages`), client (0), folder or published state doesn't match
-the package. A stream it can't read is a warning, not a refusal.
+the package. It also reads the ARS category and stops when the category is
+unpublished: a stream leaves out every release in an unpublished category. A
+category marked unsupported only warns, since the stream doesn't filter on it.
+A stream or category it can't read is a warning, not a refusal.
+
+When the check after publishing finds no entry, look at what ARS needs before
+it serves an item: the item, its release, its category and the stream all
+published, and the item on this stream.
 
 !!! note "It reports; it never fails the release"
     Nothing it finds can be undone by exiting non-zero at that point — the tag
@@ -203,7 +210,7 @@ the package. A stream it can't read is a warning, not a refusal.
     check that runs after it did. Re-run it by hand once ARS has caught up:
 
     ```bash
-    composer cwm-verify-update-stream -- 1.3.0
+    composer exec -- cwm-verify-update-stream 1.3.0
     ```
 
 Project-specific assertions — a legacy component entry, a required sort order —

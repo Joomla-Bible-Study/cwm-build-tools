@@ -42,9 +42,9 @@ PREREQUISITES
   - the release already published to ARS
 
 USAGE
-  composer cwm-verify-update-stream            # version from the manifest
-  composer cwm-verify-update-stream -- 1.3.0
-  composer cwm-verify-update-stream -- --url https://staging.test/updates.xml
+  composer exec -- cwm-verify-update-stream            # version from the manifest
+  composer exec -- cwm-verify-update-stream 1.3.0
+  composer exec -- cwm-verify-update-stream --url https://staging.test/updates.xml
 
 OPTIONS
   --url <url>    Check this stream instead of the manifest's. For a staging

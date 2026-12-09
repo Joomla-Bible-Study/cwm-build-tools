@@ -180,4 +180,13 @@ assert_contains "$(run_release 1.2.3 --security high --tag-only)" "--tag-only pu
 assert_contains "$(ARS_SECURITY=high run_release 1.2.3)" "ignoring ARS_SECURITY=high" \
     "cwm-release ignores an exported ARS_SECURITY, and says so"
 
+# --- The post-flight advice names a command that runs -----------------------
+# No consumer defines a cwm-verify-update-stream composer script, so
+# `composer cwm-verify-update-stream` stops with "Command is not defined".
+RELEASE_SH="${SCRIPT_DIR}/../../scripts/release.sh"
+assert_equals "0" "$(grep -c 'composer cwm-verify-update-stream' "$RELEASE_SH")" \
+    "release.sh suggests no composer script that consumers lack"
+assert_contains "$(cat "$RELEASE_SH")" 'composer exec -- cwm-verify-update-stream ${VERSION}' \
+    "the re-check advice runs the binary through composer exec"
+
 finish

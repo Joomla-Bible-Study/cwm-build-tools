@@ -8,9 +8,9 @@
 # silently in production, leaving the release published and offered to nobody.
 #
 # Usage from a consuming project:
-#   composer cwm-verify-update-stream
-#   composer cwm-verify-update-stream -- 1.3.0
-#   composer cwm-verify-update-stream -- --help
+#   composer exec -- cwm-verify-update-stream
+#   composer exec -- cwm-verify-update-stream 1.3.0
+#   composer exec -- cwm-verify-update-stream --help
 #
 set -euo pipefail
 
