@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.49.0] - 2026-12-08
+
 ### Added
 
 - **The ARS category is checked before publishing.** An update stream leaves
