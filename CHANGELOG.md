@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.49.1] - 2026-12-08
+
 ### Fixed
 
 - **A symlink in a packaged directory no longer gets a corrupt entry name.**
