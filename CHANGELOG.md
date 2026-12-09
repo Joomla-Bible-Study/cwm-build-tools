@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.48.0] - 2026-12-08
+
 ### Added
 
 - **The update stream is checked for the package it serves.** Joomla offers an
