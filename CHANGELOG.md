@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.51.1] - 2026-12-09
+
 ### Fixed
 
 - **`cwm-lint-language` reports two entries on one line.**
