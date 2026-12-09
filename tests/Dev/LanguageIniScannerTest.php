@@ -122,6 +122,22 @@ final class LanguageIniScannerTest extends TestCase
     }
 
     #[Test]
+    public function reports_two_entries_on_one_line(): void
+    {
+        // The first: an even quote count, which passes Joomla's own debug check.
+        // The second: a stray quote at the end as well, reported as the merge
+        // rather than as an odd count, since the merge is what to fix.
+        $findings = $this->checkContents(implode("\n", [
+            'PLG_X_XML_DESCRIPTION = "Offers task routines"PLG_X_ANALYTICS_TITLE="Analytics Rollup"',
+            'PLG_X_OTHER="Nabízí rutiny"PLG_X_ANALYTICS_TITLE="Souhrn""',
+            'PLG_X_FINE="Set KEY=value pairs in the \\"Options\\" tab"',
+        ]) . "\n");
+
+        self::assertSame([[1, 'merged'], [2, 'merged']], $this->lineChecks($findings));
+        self::assertStringStartsWith('PLG_X_ANALYTICS_TITLE starts inside this value', $findings[0]['message']);
+    }
+
+    #[Test]
     public function reports_a_key_set_twice_at_its_second_line(): void
     {
         $findings = $this->checkContents("COM_X_A=\"First\"\nCOM_X_B=\"b\"\n[OTHER]\nCOM_X_A=\"Second\"\n");
