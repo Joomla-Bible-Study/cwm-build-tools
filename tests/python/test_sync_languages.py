@@ -571,5 +571,85 @@ class RepairLostTermsTest(unittest.TestCase):
         self.assertEqual(before, self._snapshot())
 
 
+
+class EscapeIniQuotesTest(unittest.TestCase):
+    """
+    Joomla turns \" into " and nothing else, so a quote inside a value has to
+    be written \".
+    """
+
+    def test_a_plain_quote_is_escaped(self):
+        self.assertEqual('„Local\\" čte', sync.escape_ini_quotes('„Local" čte'))
+
+    def test_an_escaped_quote_is_left_alone(self):
+        self.assertEqual('Say \\"hi\\" now', sync.escape_ini_quotes('Say \\"hi\\" now'))
+
+    def test_text_without_quotes_is_unchanged(self):
+        self.assertEqual('Vyberte zdroj', sync.escape_ini_quotes('Vyberte zdroj'))
+
+
+class SyncWritesEscapedQuotesTest(unittest.TestCase):
+    """
+    A quote the engine returns is written as \", reads back as written, and
+    the next sync finds nothing to do. If reading and writing didn't invert
+    each other, every sync would translate the string again.
+    """
+
+    SOURCE = 'COM_X_KEEP="Stays"\nCOM_X_PROVIDER="Choose how to fetch the text. \\"Local\\" reads your database."\n'
+    TARGET = 'COM_X_KEEP="Zůstává"\n'
+    ENGINE = 'Vyberte, jak se má načítat text Písma. „Local" čte z vaší databáze.'
+    WRITTEN = 'Vyberte, jak se má načítat text Písma. „Local\\" čte z vaší databáze.'
+
+    def setUp(self):
+        import tempfile
+
+        self._key, sync.GOOGLE_API_KEY = sync.GOOGLE_API_KEY, 'test-key'
+        self._auto, sync.AUTO_TRANSLATE = sync.AUTO_TRANSLATE, True
+        self._force, sync.FORCE_RETRANSLATE = sync.FORCE_RETRANSLATE, False
+
+        self.root = tempfile.mkdtemp()
+        self.source = os.path.join(self.root, 'en-GB.com_x.ini')
+        self.target = os.path.join(self.root, 'cs-CZ.com_x.ini')
+
+        for path, text in ((self.source, self.SOURCE), (self.target, self.TARGET)):
+            with open(path, 'w', encoding='utf-8') as f:
+                f.write(text)
+
+    def tearDown(self):
+        import shutil
+
+        shutil.rmtree(self.root)
+        sync.GOOGLE_API_KEY = self._key
+        sync.AUTO_TRANSLATE = self._auto
+        sync.FORCE_RETRANSLATE = self._force
+
+    def _target(self):
+        with open(self.target, encoding='utf-8') as f:
+            return f.read()
+
+    def test_the_quote_is_escaped_and_reads_back_as_written(self):
+        from unittest import mock
+
+        with mock.patch.object(sync, 'translate_batch', return_value=[self.ENGINE]), mock.patch('builtins.print'):
+            sync.sync_keys(self.source, self.target, 'cs-CZ')
+
+        self.assertIn('COM_X_PROVIDER="' + self.WRITTEN + '"\n', self._target())
+        self.assertEqual(self.WRITTEN, sync.parse_ini_file(self.target)[1]['COM_X_PROVIDER'])
+
+    def test_a_second_sync_changes_nothing(self):
+        from unittest import mock
+
+        with mock.patch.object(sync, 'translate_batch', return_value=[self.ENGINE]), mock.patch('builtins.print'):
+            sync.sync_keys(self.source, self.target, 'cs-CZ')
+
+        written = self._target()
+        again = AssertionError('The second sync translated again.')
+
+        with mock.patch.object(sync, 'translate_batch', side_effect=again), mock.patch('builtins.print'):
+            sync.sync_keys(self.source, self.target, 'cs-CZ')
+
+        self.assertEqual(written, self._target())
+
+
 if __name__ == '__main__':
     unittest.main()
