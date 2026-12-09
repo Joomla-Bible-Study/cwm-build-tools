@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **`build.verifyManifestEntries` and `package.verify.manifestEntries`: every file a manifest lists must be in its zip.**
+  - **The gap:** Joomla's installer aborts on the first listed file or folder it can't copy. Before, nothing in the build noticed a rename, an exclude that dropped a listed file, or a file listed but never committed.
+  - **The check:** the zip is re-opened after it's built, and each listed entry is resolved as Joomla 6.2's installer resolves it. A zip that fails is deleted, so a later prebuilt include can't bundle it.
+  - **Where:** the build option covers `cwm-build`'s zip and a package's `self` child. The package option also covers the outer zip and its `inline` and `subBuild` children. A `prebuilt` child is reported as not checked.
+  - **Tested on real zips:** it ran against every CWM release zip in `build/dist` with no false positives, and it caught a file removed from LivingWord's component zip.
+
 ## [1.51.1] - 2026-12-09
 
 ### Fixed

@@ -145,12 +145,38 @@ final class PackageBuilder
         $fileCount = $zip->numFiles;
         $zip->close();
 
+        if ($this->config->verifyManifestEntries) {
+            $this->verifyManifestEntries($outputPath);
+        }
+
         $sizeKb = (int) round((int) filesize($outputPath) / 1024);
         echo "\nPackage built: $outputPath\n";
         echo "  Files: $fileCount\n";
         echo "  Size:  {$sizeKb} KB\n";
 
         return $outputPath;
+    }
+
+    /**
+     * Require every file and folder the built zip's manifest lists.
+     *
+     * Joomla's installer aborts on the first listed entry it can't copy, so a
+     * zip that fails installs nowhere. It is deleted rather than left in the
+     * output directory, where a package's prebuilt include would bundle it.
+     *
+     * @throws \RuntimeException When the zip lacks a listed entry.
+     */
+    private function verifyManifestEntries(string $outputPath): void
+    {
+        try {
+            $checked = (new ManifestEntryVerifier())->assertComplete($outputPath, basename($outputPath));
+        } catch (\RuntimeException $e) {
+            @unlink($outputPath);
+
+            throw $e;
+        }
+
+        echo "  Manifest: $checked listed entries present.\n";
     }
 
     /**

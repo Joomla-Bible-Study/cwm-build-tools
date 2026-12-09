@@ -44,7 +44,7 @@ final class ManifestEntryVerifier
      *
      * @param  string  $zipPath  The zip to check.
      *
-     * @return array{manifest: ?string, type: ?string, checked: int, missing: list<array{entry: string, kind: string, section: string, tag: ?string}>, errors: list<string>}
+     * @return array{manifest: ?string, type: ?string, checked: int, missing: list<array{entry: string, kind: string, section: string, tag: ?string, folderMissing: ?string}>, errors: list<string>}
      */
     public function verify(string $zipPath): array
     {
@@ -110,6 +110,39 @@ final class ManifestEntryVerifier
         }
 
         return $result;
+    }
+
+    /**
+     * Check one zip, and throw when its manifest lists anything the zip lacks.
+     *
+     * @param  string  $zipPath  The zip to check.
+     * @param  string  $label    The zip's name in the message.
+     *
+     * @return int  How many listed entries were checked.
+     *
+     * @throws \RuntimeException  When the zip has no manifest, or lacks a listed entry.
+     */
+    public function assertComplete(string $zipPath, string $label): int
+    {
+        $result   = $this->verify($zipPath);
+        $problems = $result['errors'];
+
+        foreach ($result['missing'] as $item) {
+            $problems[] = $item['entry'] . ($item['kind'] === 'folder' ? '/' : '')
+                . ', listed in <' . $item['section'] . '>'
+                . ($item['tag'] !== null ? ", installed only where {$item['tag']} is" : '')
+                . ($item['folderMissing'] !== null ? "; its folder {$item['folderMissing']}/ isn't in the zip, so Joomla looks in the root" : '');
+        }
+
+        if ($problems !== []) {
+            $what = $result['manifest'] === null
+                ? 'it has no installation manifest'
+                : "its manifest ({$result['manifest']}) lists entries the zip lacks, so Joomla's installer would abort";
+
+            throw new \RuntimeException("$label: $what:\n  - " . implode("\n  - ", $problems));
+        }
+
+        return $result['checked'];
     }
 
     /**
@@ -180,7 +213,7 @@ final class ManifestEntryVerifier
      * @param  array<string, true>  $files  The zip's entries, normalised.
      * @param  array<string, true>  $dirs   Every folder an entry sits in.
      *
-     * @return list<array{entry: string, kind: string, section: string, tag: ?string}>
+     * @return list<array{entry: string, kind: string, section: string, tag: ?string, folderMissing: ?string}>
      */
     private function expected(\SimpleXMLElement $xml, string $base, array $files, array $dirs): array
     {
@@ -189,7 +222,7 @@ final class ManifestEntryVerifier
         $script = trim((string) $xml->scriptfile);
 
         if ($script !== '') {
-            $items[] = $this->item($base, $script, 'file', 'scriptfile', null);
+            $items[] = $this->item($base, $script, 'file', 'scriptfile', null, null);
         }
 
         $isPackage = (string) $xml['type'] === 'package';
@@ -200,7 +233,7 @@ final class ManifestEntryVerifier
                 $source = $this->join($base, trim((string) $element['folder']));
 
                 foreach ($element->children() as $child) {
-                    $items[] = $this->item($source, (string) $child, $child->getName() === 'folder' ? 'folder' : 'file', 'files', null);
+                    $items[] = $this->item($source, (string) $child, $child->getName() === 'folder' ? 'folder' : 'file', 'files', null, null);
                 }
             }
         }
@@ -218,13 +251,15 @@ final class ManifestEntryVerifier
 
         foreach ($sections as $section => $elements) {
             foreach ($elements ?? [] as $element) {
-                $source = $this->source($base, trim((string) $element['folder']), $files, $dirs);
+                $folder        = trim((string) $element['folder']);
+                $source        = $this->source($base, $folder, $files, $dirs);
+                $folderMissing = $folder !== '' && $source === $base ? $this->join($base, $folder) : null;
 
                 foreach ($element->children() as $child) {
                     $kind = $child->getName() === 'folder' ? 'folder' : 'file';
                     $tag  = str_ends_with($section, 'languages') && trim((string) $child['tag']) !== '' ? trim((string) $child['tag']) : null;
 
-                    $items[] = $this->item($source, (string) $child, $kind, $section, $tag);
+                    $items[] = $this->item($source, (string) $child, $kind, $section, $tag, $folderMissing);
                 }
             }
         }
@@ -250,11 +285,14 @@ final class ManifestEntryVerifier
     }
 
     /**
-     * @return array{entry: string, kind: string, section: string, tag: ?string}
+     * One listed entry. `folderMissing` names the section's `folder` when the
+     * zip lacks it, so Joomla looked in the package root instead.
+     *
+     * @return array{entry: string, kind: string, section: string, tag: ?string, folderMissing: ?string}
      */
-    private function item(string $source, string $child, string $kind, string $section, ?string $tag): array
+    private function item(string $source, string $child, string $kind, string $section, ?string $tag, ?string $folderMissing): array
     {
-        return ['entry' => $this->join($source, trim($child)), 'kind' => $kind, 'section' => $section, 'tag' => $tag];
+        return ['entry' => $this->join($source, trim($child)), 'kind' => $kind, 'section' => $section, 'tag' => $tag, 'folderMissing' => $folderMissing];
     }
 
     /**

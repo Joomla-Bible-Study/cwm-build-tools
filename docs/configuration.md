@@ -160,6 +160,7 @@ Consumed by `cwm-build` / `cwm-package`.
 | `verifyAssets` | `true` to fail the build if a `joomla.asset.json`-referenced file is missing. See the [JS guide](javascript-and-joomladialog.md#72-buildverifyassets-fail-loudly-if-an-asset-didnt-build). |
 | `verifyMediaSources[]` | `{ source, output }` directory pairs. Fails the build when a file in `output` has no matching source in `source` — i.e. build output that outlived its source. See below. |
 | `verifyMediaFreshness` | `true` to additionally fail the build when a file in `output` is *older* than the source it was built from. Reuses the `verifyMediaSources` pairs. See below. |
+| `verifyManifestEntries` | `true` to re-open the built zip and fail when its manifest lists a file or folder the zip lacks. Joomla's installer aborts on the first one. See below. |
 | `versionPrompt` | `{ enabled, timeout }` for the interactive 3-way version prompt. |
 
 **Symlinks are never packaged.** The ones a source tree holds are dev-site links, made by `composer link` or `cwm-link`, to a manifest or installer script that ships from its real path. Following them would make a local build differ from a CI build of the same commit, since CI never has them. The build prints `SKIP symlink: admin/script.php -> ../script.php` for each one whose path would otherwise have been packaged. A file that resolves outside its source root stops the build.
@@ -274,6 +275,37 @@ excusing the exact case the check exists for.
 
 This is a backstop, not the fix. The defect in #159 is that `subBuild` skips a
 declared `build.command`; this catches the consequence on the way out the door.
+
+#### `verifyManifestEntries` — catch a listed file the zip lacks
+
+Joomla's installer copies every file and folder a manifest lists, and aborts the
+whole install on the first one missing. A rename, an exclude that drops a listed
+file, or a file listed but never committed builds fine and installs nowhere.
+
+```json
+"build":   { "verifyManifestEntries": true },
+"package": { "verify": { "manifestEntries": true } }
+```
+
+- **`build.verifyManifestEntries`** checks the zip `cwm-build` produces, and the
+  `self` child when `cwm-package` builds it.
+- **`package.verify.manifestEntries`** checks the outer zip against the package
+  manifest, and each child the package build produced: `self`, `inline` and
+  `subBuild`. A `prebuilt` child comes from another repository's build, so it is
+  reported as not checked.
+- **A zip that fails is deleted**, so a later `prebuilt` include can't bundle it.
+
+The paths resolve as Joomla 6.2's installer resolves them:
+- **The manifest** is the first XML whose root is `<extension>`, at the zip's root
+  before one folder down. Two at the root is an error.
+- **A section's `folder`** counts only when that folder is in the zip; otherwise
+  Joomla looks in the root. A package's `<files folder>` has no such fallback.
+- **A language file** is copied only where the site has that language, so a missing
+  one is reported with its tag.
+
+**Not checked:** SQL files named under `<install>`, `<uninstall>` and `<update>`.
+Their paths resolve against wherever the files were copied, which differs by
+extension type, and their folder is normally listed in `<files>` anyway.
 
 ### The `security` block
 

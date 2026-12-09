@@ -318,6 +318,71 @@ PHP);
         $this->assertSame('--plugin-only extra', $marker);
     }
 
+    // --- manifest entries ---
+
+    #[Test]
+    public function manifestEntriesChecksEachBuiltChildAndTheOuterZip(): void
+    {
+        $this->writeFile('build/pkg.xml', $this->packageManifest('plg_task.zip'));
+        $this->writeFile('plg_task/task.xml', $this->pluginManifest('<folder>src</folder>'));
+        $this->writeFile('plg_task/src/Task.php', '<?php');
+
+        $packager = new Packager($this->manifestCheckedPackage([$this->inlineTask()]), null, $this->tmpDir);
+
+        $this->expectOutputRegex('/Manifest: plg_task\.zip has all 1 listed entries\..*Manifest: pkg-1\.0\.0\.zip has all 1 listed entries\./s');
+        $packager->package();
+    }
+
+    #[Test]
+    public function aBuiltChildThatLacksAListedEntryStopsThePackage(): void
+    {
+        $this->writeFile('build/pkg.xml', $this->packageManifest('plg_task.zip'));
+        $this->writeFile('plg_task/task.xml', $this->pluginManifest('<filename>missing.php</filename>'));
+        $this->writeFile('plg_task/src/Task.php', '<?php');
+
+        ob_start();
+
+        try {
+            (new Packager($this->manifestCheckedPackage([$this->inlineTask()]), null, $this->tmpDir))->package();
+            $this->fail('A child without missing.php was packaged.');
+        } catch (\RuntimeException $e) {
+            $this->assertStringStartsWith('plg_task.zip: its manifest (task.xml) lists entries the zip lacks', $e->getMessage());
+        } finally {
+            ob_end_clean();
+        }
+
+        $this->assertFileDoesNotExist($this->tmpDir . '/build/dist/pkg-1.0.0.zip');
+        $this->assertFileDoesNotExist($this->tmpDir . '/build/dist/plg_task-1.0.0.zip');
+    }
+
+    #[Test]
+    public function aPrebuiltChildIsNotChecked(): void
+    {
+        $this->writeFile('build/pkg.xml', $this->packageManifest('sub.zip'));
+        $this->prebuildChild('build/dist/sub-1.0.0.zip', 'sub.xml');
+
+        $packager = new Packager($this->manifestCheckedPackage([[
+            'type'       => 'prebuilt',
+            'distGlob'   => 'build/dist/sub-*.zip',
+            'outputName' => 'sub.zip',
+        ]]), null, $this->tmpDir);
+
+        $this->expectOutputRegex('/Manifest: sub\.zip not checked: a prebuilt zip comes from another build\./');
+        $packager->package();
+    }
+
+    #[Test]
+    public function manifestEntriesMustBeTrueOrFalse(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('package.verify.manifestEntries must be true or false');
+
+        $this->makePackageConfig([
+            'verify'   => ['manifestEntries' => 'yes'],
+            'includes' => [['type' => 'prebuilt', 'distGlob' => 'build/dist/sub-*.zip', 'outputName' => 'sub.zip']],
+        ]);
+    }
+
     // --- inline include ---
 
     #[Test]
@@ -862,6 +927,47 @@ PHP);
     /**
      * @param array<string, mixed> $overrides
      */
+    /**
+     * @param list<array<string, mixed>> $includes
+     */
+    private function manifestCheckedPackage(array $includes): PackageConfig
+    {
+        return $this->makePackageConfig([
+            'innerLayout' => 'root',
+            'verify'      => ['manifestEntries' => true],
+            'includes'    => $includes,
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function inlineTask(): array
+    {
+        return [
+            'type'       => 'inline',
+            'outputName' => 'plg_task.zip',
+            'config'     => [
+                'outputDir'  => 'build/dist',
+                'outputName' => 'plg_task-{version}.zip',
+                'manifest'   => 'plg_task/task.xml',
+                'sources'    => [['from' => 'plg_task/src', 'to' => 'src']],
+            ],
+        ];
+    }
+
+    private function packageManifest(string $child): string
+    {
+        return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<extension type=\"package\" method=\"upgrade\"><name>pkg</name><version>1.0.0</version>"
+            . "<files><file type=\"plugin\" id=\"task\" group=\"task\">$child</file></files></extension>";
+    }
+
+    private function pluginManifest(string $filesBody): string
+    {
+        return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<extension type=\"plugin\" group=\"task\" method=\"upgrade\"><name>task</name><version>1.0.0</version>"
+            . "<files>$filesBody</files></extension>";
+    }
+
     private function makePackageConfig(array $overrides = []): PackageConfig
     {
         $base = [

@@ -1242,6 +1242,41 @@ final class PackageBuilderTest extends TestCase
     }
 
     #[Test]
+    public function verifyManifestEntriesPassesWhenEveryListedEntryIsPackaged(): void
+    {
+        $this->writeFile('example.xml', $this->adminManifest());
+        $this->writeFile('admin/access.xml', '<access/>');
+        $this->writeFile('admin/src/Foo.php', '<?php');
+
+        $this->expectOutputRegex('/Manifest: 2 listed entries present\./');
+
+        $zipPath = (new PackageBuilder($this->manifestCheckedConfig(), $this->tmpDir))->build();
+
+        $this->assertFileExists($zipPath);
+    }
+
+    #[Test]
+    public function verifyManifestEntriesDeletesAZipThatLacksAListedEntry(): void
+    {
+        $this->writeFile('example.xml', $this->adminManifest());
+        $this->writeFile('admin/src/Foo.php', '<?php');
+
+        ob_start();
+
+        try {
+            (new PackageBuilder($this->manifestCheckedConfig(), $this->tmpDir))->build();
+            $this->fail('A zip without admin/access.xml was built.');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('admin/access.xml, listed in <administration/files>', $e->getMessage());
+        } finally {
+            ob_end_clean();
+        }
+
+        // Left in dist, a package's prebuilt include would bundle it.
+        $this->assertFileDoesNotExist($this->tmpDir . '/build/dist/com_example-1.0.0.zip');
+    }
+
+    #[Test]
     public function aSymlinkAboveTheSourceRootIsSkippedNotSliced(): void
     {
         // composer link's shape: the manifest and installer script live at the
@@ -1322,6 +1357,34 @@ final class PackageBuilderTest extends TestCase
             'scriptFile' => 'script.php',
             'sources'    => [['from' => 'admin', 'to' => 'admin']],
         ]);
+    }
+
+    private function manifestCheckedConfig(): BuildConfig
+    {
+        return BuildConfig::fromArray([
+            'outputDir'             => 'build/dist',
+            'outputName'            => 'com_example-{version}.zip',
+            'manifest'              => 'example.xml',
+            'sources'               => [['from' => 'admin', 'to' => 'admin']],
+            'verifyManifestEntries' => true,
+        ]);
+    }
+
+    private function adminManifest(): string
+    {
+        return <<<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<extension type="component" method="upgrade">
+    <name>com_example</name>
+    <version>1.0.0</version>
+    <administration>
+        <files folder="admin">
+            <filename>access.xml</filename>
+            <folder>src</folder>
+        </files>
+    </administration>
+</extension>
+XML;
     }
 
     private function makeLibConfig(): BuildConfig
