@@ -84,6 +84,7 @@ bump rather than let a stale literal ship.
 | `gitignore` | `{ outputPaths[], mediaPaths[] }` feeding the managed `.gitignore` block. |
 | `vendors` | Bundled npm libraries `vendor:check` reports on — `[{ npm, label?, notes? }]`. |
 | `security` | Optional `vendor:check` audit tuning. See [security block](#the-security-block). |
+| `vendorCheck` | Optional `vendor:check` settings: `hold`, the packages kept on their current major. See [vendorCheck block](#the-vendorcheck-block). |
 
 ### `versionTracking.activeDevelopment` — reopening the cycle after a release
 
@@ -327,6 +328,31 @@ skipped rather than failed, since there is genuinely nothing to audit.
     against attacker-controlled config values. Secrets never belong here.
 
 ---
+
+### The `vendorCheck` block
+
+Consumed by `vendor:check`. Optional.
+
+| Key | Default | Purpose |
+|---|---|---|
+| `hold` | `{}` | Package name → reason, for an npm dev dependency or a Composer package deliberately kept on its current major. |
+
+A held package's next major shows as `⏸ held`, with its reason printed under the
+table, and doesn't fail the check. An update inside the held major still does,
+so a hold can never hide a patch.
+
+```json
+"vendorCheck": {
+    "hold": {
+        "phpmd/phpmd": "Held on 2.x: PhpStorm's Mess Detector runs it."
+    }
+}
+```
+
+Without holds, a major kept back on purpose fails the weekly check forever. The
+tracking issue it opens can then never close, and its weekly update stops
+meaning anything. Bundled `vendors[]` libraries ship to end users and are never
+held, and holds never touch security advisories (see `security.ignore[]`).
 
 ## `build.properties`
 
