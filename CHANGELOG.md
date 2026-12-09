@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.47.0] - 2026-12-08
+
 ### Added
 
 - **Security releases.** CWM's ARS fork gives each release a security severity,
