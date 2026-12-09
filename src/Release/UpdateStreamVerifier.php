@@ -43,6 +43,84 @@ use DOMXPath;
 final class UpdateStreamVerifier
 {
     /**
+     * `<client>` values Joomla reads as client 0, where packages are installed.
+     *
+     * ExtensionAdapter accepts a client name or number. Without the element,
+     * client_id stays 1 (administrator), so a package entry needs one of these.
+     */
+    public const PACKAGE_CLIENTS = ['site', '0'];
+
+    /**
+     * The element a package installs as, from its `<packagename>`.
+     *
+     * Derived as PackageAdapter::getElement() does: `pkg_` plus the name
+     * filtered as InputFilter's `cmd`, which keeps letters, digits, `_`, `.`
+     * and `-` and drops leading dots.
+     */
+    public static function packageElement(string $packageName): string
+    {
+        return 'pkg_' . ltrim((string) preg_replace('/[^A-Z0-9_.-]/i', '', $packageName), '.');
+    }
+
+    /**
+     * The element of the package a manifest describes.
+     *
+     * Read from the manifest, like {@see streamUrlFromManifest()}, so the check
+     * follows the package that ships rather than a value configured beside it.
+     *
+     * @return string|null Null when the file is unreadable, is not a package
+     *                     manifest, or names no package.
+     */
+    public static function packageElementFromManifest(string $manifestPath): ?string
+    {
+        if (!is_file($manifestPath)) {
+            return null;
+        }
+
+        $doc = new DOMDocument();
+
+        if (!@$doc->load($manifestPath)) {
+            return null;
+        }
+
+        $xpath = new DOMXPath($doc);
+        $root  = $xpath->query('/extension')?->item(0);
+
+        if (!$root instanceof \DOMElement || $root->getAttribute('type') !== 'package') {
+            return null;
+        }
+
+        $name = $xpath->query('packagename', $root)?->item(0);
+
+        if ($name === null || self::packageElement($name->textContent) === 'pkg_') {
+            return null;
+        }
+
+        return self::packageElement($name->textContent);
+    }
+
+    /**
+     * Whether an entry is offered to the package as Joomla installs it.
+     *
+     * Joomla links an entry to the installed extension with the same element,
+     * type, client and folder (Updater::getUpdateObjectsForSite()), comparing
+     * the text exactly as served: ExtensionAdapter appends it untrimmed. So the
+     * served values are compared as they are, and a stray space fails here as
+     * it fails on every site.
+     *
+     * @param  array{served: array{element: string, type: string, client: ?string, folder: ?string}} $entry
+     */
+    public static function servesPackage(array $entry, string $packageElement): bool
+    {
+        $served = $entry['served'];
+
+        return $served['element'] === $packageElement
+            && $served['type'] === 'package'
+            && \in_array($served['client'], self::PACKAGE_CLIENTS, true)
+            && ($served['folder'] === null || $served['folder'] === '');
+    }
+
+    /**
      * The update-server URL declared by a package manifest.
      *
      * Read from the manifest rather than configured separately, so a manifest
@@ -85,7 +163,11 @@ final class UpdateStreamVerifier
      * entries at the same version, so a project asserting on ordering needs it
      * and cannot recover it afterwards.
      *
-     * @return list<array{element: string, type: string, version: string, position: int, php_minimum: string, targetplatform: string}>
+     * `element` and `type` are trimmed, for display and for project assertions.
+     * `served` holds the identity Joomla matches on exactly as served, untrimmed,
+     * with `client` and `folder` null when the entry has no such element.
+     *
+     * @return list<array{element: string, type: string, version: string, position: int, php_minimum: string, targetplatform: string, served: array{element: string, type: string, client: ?string, folder: ?string}}>
      */
     public static function entriesFor(string $xml, string $version): array
     {
@@ -116,6 +198,12 @@ final class UpdateStreamVerifier
                 'position'       => $position,
                 'php_minimum'    => self::text($xpath, $update, 'php_minimum'),
                 'targetplatform' => $platformNode === null ? '' : trim($platformNode->getAttribute('version')),
+                'served'         => [
+                    'element' => self::raw($xpath, $update, 'element') ?? '',
+                    'type'    => self::raw($xpath, $update, 'type') ?? '',
+                    'client'  => self::raw($xpath, $update, 'client'),
+                    'folder'  => self::raw($xpath, $update, 'folder'),
+                ],
             ];
         }
 
@@ -134,11 +222,17 @@ final class UpdateStreamVerifier
      *   - `targetplatform` is present. Same shape — the entry is served and
      *     matches nobody.
      *
-     * @param  list<array{element: string, type: string, version: string, position: int, php_minimum: string, targetplatform: string}>  $entries
+     * Given the package's element, a fourth: at least one entry is for that
+     * package as sites have it installed ({@see servesPackage()}). One, not
+     * all: Proclaim serves a legacy component entry before its package entry
+     * at the same version, on purpose.
+     *
+     * @param  list<array{element: string, type: string, version: string, position: int, php_minimum: string, targetplatform: string, served: array{element: string, type: string, client: ?string, folder: ?string}}>  $entries
+     * @param  string|null  $packageElement  The package's element, such as pkg_proclaim; null skips the check.
      *
      * @return list<array{level: string, message: string}> Empty when the feed is sound.
      */
-    public static function findings(array $entries, string $version): array
+    public static function findings(array $entries, string $version, ?string $packageElement = null): array
     {
         if ($entries === []) {
             return [[
@@ -167,7 +261,48 @@ final class UpdateStreamVerifier
             }
         }
 
+        if ($packageElement !== null) {
+            $matches = array_filter($entries, static fn (array $entry): bool => self::servesPackage($entry, $packageElement));
+
+            if ($matches === []) {
+                $findings[] = [
+                    'level'   => 'fail',
+                    'message' => "No entry at {$version} is for {$packageElement} as sites install it: element "
+                        . "'{$packageElement}', type 'package', client 'site', no folder. Joomla offers an entry only to "
+                        . 'the extension it names, so no site running the package will be offered this release. Served: '
+                        . implode('; ', array_map(self::describeServed(...), $entries)) . '.',
+                ];
+            }
+        }
+
         return $findings;
+    }
+
+    /**
+     * An entry's identity as served, quoted so a stray character shows.
+     *
+     * @param  array{position: int, served: array{element: string, type: string, client: ?string, folder: ?string}} $entry
+     */
+    public static function describeServed(array $entry): string
+    {
+        $served = $entry['served'];
+
+        return \sprintf(
+            "#%d element '%s', type '%s', %s%s",
+            $entry['position'],
+            $served['element'],
+            $served['type'],
+            $served['client'] === null ? 'no client' : "client '{$served['client']}'",
+            $served['folder'] === null || $served['folder'] === '' ? '' : ", folder '{$served['folder']}'"
+        );
+    }
+
+    /** Text of a child element exactly as served, or null when absent. */
+    private static function raw(DOMXPath $xpath, \DOMNode $context, string $child): ?string
+    {
+        $node = $xpath->query($child, $context)?->item(0);
+
+        return $node === null ? null : $node->textContent;
     }
 
     /** Trimmed text of a child element, or '' when absent. */

@@ -546,6 +546,106 @@ final class ArsPublisher
     }
 
     /**
+     * Refuse to publish into an update stream that would offer the release to nobody.
+     *
+     * A stream's settings are likeliest to be wrong at its first release, new or
+     * reused, and the post-publish check can't help that release: the feed is
+     * empty until it exists. So the stream is read before the first write and
+     * compared with the package that ships.
+     *
+     * Only a stream that was read and is wrong stops the publish. In cwm-release
+     * this runs after the GitHub release is out, so a failed read is a warning
+     * rather than a new way for a release to end half done: a 404 from a
+     * plg_webservices_ars without /updatestreams, a 403, a 5xx, or a body that
+     * isn't JSON:API.
+     *
+     * @return string|null A warning when the stream couldn't be read; null when
+     *                     it was read and serves the package.
+     *
+     * @throws \RuntimeException When the stream was read and doesn't serve it.
+     */
+    public function assertUpdateStreamServes(int $streamId, string $packageElement): ?string
+    {
+        try {
+            $response = $this->http->request('GET', $this->apiBase . "/updatestreams/{$streamId}", $this->headers());
+        } catch (\Throwable $e) {
+            return sprintf('Update stream %d could not be read (%s), so its settings were not checked.', $streamId, $e->getMessage());
+        }
+
+        if (!$response->isSuccess()) {
+            return sprintf(
+                'Update stream %d could not be read (HTTP %d), so its settings were not checked.%s',
+                $streamId,
+                $response->status,
+                $response->status === 404 ? ' Some plg_webservices_ars versions do not serve /updatestreams.' : ''
+            );
+        }
+
+        $attributes = $response->json()['data']['attributes'] ?? null;
+
+        if (!\is_array($attributes)) {
+            return sprintf('Update stream %d came back unreadable, so its settings were not checked.', $streamId);
+        }
+
+        $problems = self::streamMismatches($attributes, $packageElement);
+
+        if ($problems === []) {
+            return null;
+        }
+
+        throw new \RuntimeException(sprintf(
+            'Update stream %d would not offer this release to sites running %s: %s. Nothing was published. '
+            . 'Fix the stream in ARS (Akeeba Release System: Update Streams), then run cwm-ars-publish for this version again.',
+            $streamId,
+            $packageElement,
+            implode('; ', $problems)
+        ));
+    }
+
+    /**
+     * How an update stream's settings differ from the package that ships.
+     *
+     * ARS writes every entry from these: `element` as stored, `type` mapped from
+     * `packages` to `package`, client 0 as `<client>site</client>`, and `folder`
+     * when set. Joomla compares what is served exactly, so these are compared
+     * exactly too: a stray space in the element misses on every site.
+     *
+     * @param  array<string, mixed> $stream The stream's attributes, as the API returns them.
+     *
+     * @return list<string> Empty when the stream serves the package.
+     */
+    public static function streamMismatches(array $stream, string $packageElement): array
+    {
+        $problems = [];
+        $element  = (string) ($stream['element'] ?? '');
+        $type     = (string) ($stream['type'] ?? '');
+        $client   = (string) ($stream['client_id'] ?? '');
+        $folder   = (string) ($stream['folder'] ?? '');
+
+        if ($element !== $packageElement) {
+            $problems[] = sprintf("its element is '%s', not '%s'", $element, $packageElement);
+        }
+
+        if ($type !== 'packages') {
+            $problems[] = sprintf("its type is '%s', not 'packages'", $type);
+        }
+
+        if ($client !== '0') {
+            $problems[] = sprintf('its client is %s, not 0 (site)', $client === '' ? 'unset' : $client);
+        }
+
+        if ($folder !== '') {
+            $problems[] = sprintf("its folder is '%s', not empty", $folder);
+        }
+
+        if ((string) ($stream['published'] ?? '') !== '1') {
+            $problems[] = 'it is unpublished';
+        }
+
+        return $problems;
+    }
+
+    /**
      * The id, ordering and security level of the release with exactly this version.
      *
      * `ordering` and `security` come back with the id because the update path

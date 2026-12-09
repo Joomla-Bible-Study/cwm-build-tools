@@ -127,7 +127,7 @@ database is created or dropped.
 | `cwm-build` | Build one installable extension zip from the `build` block. Runs the `preBuild` hook and the optional [`verifyAssets`](javascript-and-joomladialog.md#72-buildverifyassets-fail-loudly-if-an-asset-didnt-build) check first. |
 | `cwm-package` | Assemble a multi-extension Joomla **package** zip from child extension zips. |
 | `cwm-release` | Full release pipeline: bump → substitute tokens → build → ARS publish → `versions.json` + git push. `--security <level>` flags a [security release](releasing.md#security-releases). |
-| `cwm-verify-update-stream` | **After** a release: fetch the update stream the package manifest declares and assert the released version is served with `php_minimum` and `targetplatform`. Each of those fails silently in production — published fine, offered to nobody. `cwm-release` runs it as a post-flight step and reports rather than fails. |
+| `cwm-verify-update-stream` | **After** a release: fetch the update stream the package manifest declares and assert the released version is served with `php_minimum` and `targetplatform`, by an entry for the package as sites install it. Each of those fails silently in production — published fine, offered to nobody. `cwm-release` runs it as a post-flight step and reports rather than fails. |
 | `cwm-changelog` | Generate a Joomla changelog XML entry from a GitHub release. |
 | `cwm-article` | Post a "&lt;Extension&gt; X.Y.Z Released" announcement article. |
 
@@ -137,7 +137,7 @@ The full release flow is documented in [Releasing](releasing.md).
 
 | Command | What it does |
 |---|---|
-| `cwm-ars-list` | List ARS categories, update streams, and releases. |
+| `cwm-ars-list` | List ARS categories, update streams (with each stream's client and published state), and releases. |
 | `cwm-ars-create-stream` | Create a new ARS Update Stream under a category. |
 | `cwm-ars-publish` | Push a built artifact to Akeeba Release System. `-s <level>` (or `ARS_SECURITY`) sets the release's security severity; an update keeps the current one. |
 | `cwm-ars-reorder` | Space out a category's `ordering` so the newest release stays the latest, with room to publish into. Plans by default; `--apply` writes, and needs `ars.timezone` so release dates don't shift. |

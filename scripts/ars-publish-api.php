@@ -35,10 +35,12 @@ require_once __DIR__ . '/../src/Http/HttpResponse.php';
 require_once __DIR__ . '/../src/Http/HttpTransport.php';
 require_once __DIR__ . '/../src/Http/StreamTransport.php';
 require_once __DIR__ . '/../src/Release/ArsPublisher.php';
+require_once __DIR__ . '/../src/Release/UpdateStreamVerifier.php';
 
 use CWM\BuildTools\Config\ProjectConfig;
 use CWM\BuildTools\Http\StreamTransport;
 use CWM\BuildTools\Release\ArsPublisher;
+use CWM\BuildTools\Release\UpdateStreamVerifier;
 
 /**
  * Read a required environment variable, or fail with a message naming it.
@@ -145,6 +147,25 @@ try {
         'language'          => '*',
         'environments'      => $environments,
     ];
+
+    // Before the first write: a stream serving the wrong extension publishes a
+    // release no site is offered, and its first release is where that happens.
+    $packageManifest = (string) $config->get('manifests.package', '');
+    $packageElement  = $packageManifest === ''
+        ? null
+        : UpdateStreamVerifier::packageElementFromManifest((getcwd() ?: '.') . '/' . $packageManifest);
+
+    if ($packageElement === null) {
+        echo "Update stream not checked: manifests.package is not a package manifest.\n";
+    } else {
+        $streamWarning = $publisher->assertUpdateStreamServes($updateStream, $packageElement);
+
+        if ($streamWarning === null) {
+            printf("Update stream %d serves %s.\n", $updateStream, $packageElement);
+        } else {
+            fwrite(\STDERR, "Warning: {$streamWarning}\n");
+        }
+    }
 
     $result = $publisher->publish($release, $item);
 
