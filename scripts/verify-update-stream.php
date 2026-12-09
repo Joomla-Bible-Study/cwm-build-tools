@@ -22,7 +22,12 @@ WHAT IT DOES
 
     - an <update> entry exists at that exact version;
     - it carries <php_minimum>;
-    - it carries <targetplatform version="...">.
+    - it carries <targetplatform version="...">;
+    - at least one entry is for the package as sites install it: element
+      pkg_ + the manifest's <packagename>, type package, client site (or 0),
+      no folder, compared exactly as served. Joomla offers an entry only to
+      the extension it names. Skipped, with a notice, when manifests.package
+      is not a package manifest.
 
   Every one of those fails silently in production. The release publishes, the
   feed stays valid, and some population of sites is simply never offered the
@@ -124,8 +129,16 @@ if ($url === null) {
     }
 }
 
+// The package's identity, from the manifest that ships rather than from config.
+$packageElement = is_string($manifest)
+    ? UpdateStreamVerifier::packageElementFromManifest($projectRoot . '/' . $manifest)
+    : null;
+
 echo "=== update stream check — {$version} ===\n";
 echo "  stream: {$url}\n";
+echo $packageElement === null
+    ? '  package: not checked — ' . (is_string($manifest) ? "{$manifest} is not a package manifest" : 'no manifests.package') . "\n"
+    : "  package: {$packageElement}\n";
 
 $context = stream_context_create(['http' => ['timeout' => 30], 'https' => ['timeout' => 30]]);
 $body    = @file_get_contents($url, false, $context);
@@ -137,15 +150,16 @@ if ($body === false || $body === '') {
 }
 
 $entries  = UpdateStreamVerifier::entriesFor($body, $version);
-$findings = UpdateStreamVerifier::findings($entries, $version);
+$findings = UpdateStreamVerifier::findings($entries, $version, $packageElement);
 
 echo '  entries at ' . $version . ': ' . count($entries) . "\n";
 
 foreach ($entries as $entry) {
     printf(
-        "    #%-3d %-20s php_minimum=%-8s targetplatform=%s\n",
+        "    #%-3d %-20s %-22s php_minimum=%-8s targetplatform=%s\n",
         $entry['position'],
         $entry['element'] === '' ? '(no element)' : $entry['element'],
+        ($entry['type'] === '' ? '?' : $entry['type']) . '/' . ($entry['served']['client'] ?? '(no client)'),
         $entry['php_minimum'] === '' ? '(none)' : $entry['php_minimum'],
         $entry['targetplatform'] === '' ? '(none)' : $entry['targetplatform']
     );

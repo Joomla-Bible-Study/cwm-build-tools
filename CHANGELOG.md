@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **The update stream is checked for the package it serves.** Joomla offers an
+  update only to the extension an entry names, by element, type, client and
+  folder. So a stream serving another extension, a package entry without
+  `<client>`, or an element with a stray space published fine and was offered
+  to nobody. Every check before this one passed it.
+  - **After publishing:** `cwm-verify-update-stream` fails unless an entry at
+    the released version is for the package as sites install it. That means
+    element `pkg_` plus the manifest's `<packagename>`, type `package`, client
+    `site` (or `0`) and no folder, compared exactly as served. One matching
+    entry is enough, so a legacy entry beside it passes. A project whose
+    `manifests.package` isn't a package manifest gets a notice instead.
+  - **Before publishing:** `cwm-ars-publish` reads the ARS update stream and
+    stops before the first write when its element, type, client, folder or
+    published state doesn't match the package. A stream it can't read is a
+    warning, not a refusal.
+  - **`cwm-ars-list streams`** shows each stream's client and published state,
+    and quotes an element that has surrounding whitespace.
+
+### Fixed
+
+- **`cwm-ars-list streams` printed `?` for every category.** It read
+  `category_id`, which the API's list view doesn't return; it reads `category`.
+
 ## [1.47.0] - 2026-12-08
 
 ### Added

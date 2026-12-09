@@ -136,16 +136,22 @@ rows = data.get('data', [])
 if not rows:
     print('  (no update streams)')
 else:
-    print(f'  {\"ID\":>4}  {\"Name\":<35}  {\"Element\":<25}  {\"Type\":<10}  Cat')
-    print(f'  {\"--\":>4}  {\"----\":<35}  {\"-------\":<25}  {\"----\":<10}  ---')
+    print(f'  {\"ID\":>4}  {\"Name\":<35}  {\"Element\":<25}  {\"Type\":<10}  {\"Client\":<6}  {\"Pub\":<3}  Cat')
+    print(f'  {\"--\":>4}  {\"----\":<35}  {\"-------\":<25}  {\"----\":<10}  {\"------\":<6}  {\"---\":<3}  ---')
     for r in rows:
         a = r.get('attributes', {})
         sid = a.get('id', '?')
-        name = a.get('name', '')[:35]
-        element = a.get('element', '')[:25]
-        stype = a.get('type', '')[:10]
-        cat = a.get('category_id', '?')
-        print(f'  {sid:>4}  {name:<35}  {element:<25}  {stype:<10}  {cat}')
+        name = (a.get('name') or '')[:35]
+        # Quoted when it carries surrounding whitespace: Joomla matches the
+        # element exactly, and the ARS admin list makes a stray space easy to miss.
+        raw = a.get('element') or ''
+        element = (repr(raw) if raw != raw.strip() else raw)[:25]
+        stype = (a.get('type') or '')[:10]
+        client = {'0': 'site', '1': 'admin', '2': 'inst'}.get(str(a.get('client_id', '')), str(a.get('client_id', '?')))
+        pub = 'yes' if str(a.get('published', '')) == '1' else 'no'
+        # The list endpoint declares 'category'; 'category_id' is the older name.
+        cat = a.get('category', a.get('category_id', '?'))
+        print(f'  {sid:>4}  {name:<35}  {element:<25}  {stype:<10}  {client:<6}  {pub:<3}  {cat}')
 "
 }
 

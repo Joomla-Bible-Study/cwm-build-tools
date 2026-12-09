@@ -168,6 +168,84 @@ final class ArsPublisherTest extends TestCase
     }
 
     #[Test]
+    public function a_stream_that_serves_the_package_passes(): void
+    {
+        $http = new FakeTransport([self::ok(['data' => ['attributes' => self::stream()]])]);
+
+        self::assertNull(self::publisher($http)->assertUpdateStreamServes(6, 'pkg_example'));
+        self::assertSame('GET', $http->calls[0]['method']);
+        self::assertStringEndsWith('/updatestreams/6', $http->calls[0]['url']);
+    }
+
+    #[Test]
+    public function a_stream_for_another_extension_is_refused_before_anything_is_written(): void
+    {
+        // Stream 3 served com_churchdirectory, a component for the admin, until
+        // it was fixed by hand. Every cwmconnect site has pkg_cwmconnect.
+        $http = new FakeTransport([self::ok(['data' => ['attributes' => self::stream([
+            'element'   => 'com_churchdirectory',
+            'type'      => 'components',
+            'client_id' => '1',
+            'published' => '0',
+        ])]])]);
+
+        try {
+            self::publisher($http)->assertUpdateStreamServes(3, 'pkg_example');
+            self::fail('Published into a stream that serves another extension.');
+        } catch (\RuntimeException $e) {
+            foreach (["element is 'com_churchdirectory'", "type is 'components'", 'client is 1', 'unpublished', 'Nothing was published', 'Update Streams'] as $part) {
+                self::assertStringContainsString($part, $e->getMessage());
+            }
+        }
+
+        self::assertCount(1, $http->calls, 'Only the read went out.');
+    }
+
+    #[Test]
+    public function stream_settings_are_compared_exactly(): void
+    {
+        // Joomla compares what the stream serves exactly, so a stray character
+        // or space misses on every site.
+        foreach ([' │ pkg_example', 'pkg_example ', ' pkg_example'] as $element) {
+            self::assertCount(1, ArsPublisher::streamMismatches(self::stream(['element' => $element]), 'pkg_example'), var_export($element, true));
+        }
+
+        self::assertCount(1, ArsPublisher::streamMismatches(self::stream(['folder' => 'system']), 'pkg_example'));
+        self::assertSame([], ArsPublisher::streamMismatches(self::stream(['client_id' => 0, 'published' => 1, 'folder' => null]), 'pkg_example'));
+    }
+
+    #[Test]
+    public function a_stream_that_cannot_be_read_warns_rather_than_refuses(): void
+    {
+        // In cwm-release this runs after the GitHub release is out. Refusing on
+        // a failed read would end a release half done for no known fault.
+        foreach ([404, 403, 500] as $status) {
+            $warning = self::publisher(new FakeTransport([new HttpResponse($status, '{}')]))->assertUpdateStreamServes(6, 'pkg_example');
+
+            self::assertIsString($warning);
+            self::assertStringContainsString("HTTP {$status}", $warning);
+        }
+
+        self::assertStringContainsString(
+            'plg_webservices_ars',
+            (string) self::publisher(new FakeTransport([new HttpResponse(404, '{}')]))->assertUpdateStreamServes(6, 'pkg_example')
+        );
+        self::assertStringContainsString(
+            'unreadable',
+            (string) self::publisher(new FakeTransport([new HttpResponse(200, '<html>maintenance</html>')]))->assertUpdateStreamServes(6, 'pkg_example')
+        );
+
+        $unreachable = new class () implements HttpTransport {
+            public function request(string $method, string $url, array $headers = [], ?string $body = null): HttpResponse
+            {
+                throw new \RuntimeException('Could not resolve host');
+            }
+        };
+
+        self::assertStringContainsString('Could not resolve host', (string) self::publisher($unreachable)->assertUpdateStreamServes(6, 'pkg_example'));
+    }
+
+    #[Test]
     public function security_levels_are_the_five_ars_stores(): void
     {
         self::assertSame(0, ArsPublisher::securityLevel('none'));
@@ -918,6 +996,24 @@ final class ArsPublisherTest extends TestCase
     private static function publisher(HttpTransport $http, ?string $timezone = null): ArsPublisher
     {
         return new ArsPublisher(self::ENDPOINT, 'secret-token', $http, ArsPublisher::userTimezone($timezone));
+    }
+
+    /**
+     * An update stream's attributes, as the API returns them, for pkg_example.
+     *
+     * @param  array<string, mixed> $overrides
+     * @return array<string, mixed>
+     */
+    private static function stream(array $overrides = []): array
+    {
+        return $overrides + [
+            'id'        => 6,
+            'element'   => 'pkg_example',
+            'type'      => 'packages',
+            'client_id' => '0',
+            'folder'    => '',
+            'published' => '1',
+        ];
     }
 
     /**

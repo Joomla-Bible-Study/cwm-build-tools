@@ -170,8 +170,9 @@ Null ARS environments mis-shipped three Proclaim releases exactly that way.
 ```
 [post-flight] Verifying the published update stream...
 === update stream check — 1.3.0 ===
+  package: pkg_example
   entries at 1.3.0: 1
-    #1   pkg_example    php_minimum=8.1   targetplatform=5\.[0-9]+
+    #1   pkg_example    package/site   php_minimum=8.1   targetplatform=5\.[0-9]+
   OK: the released version is served and usable.
 ```
 
@@ -179,6 +180,21 @@ It asserts an `<update>` entry exists at the released version and carries
 `php_minimum` and `targetplatform`. The stream URL comes from the package
 manifest's `<updateservers>`, so a manifest pointing at the wrong stream is
 caught by the same check.
+
+It also asserts that at least one entry is for the package as sites install
+it: element `pkg_` plus the manifest's `<packagename>`, type `package`, client
+`site` (or `0`), and no folder. Joomla offers an update only to the extension an
+entry names, comparing the text exactly as served, so a feed for another
+extension, a package entry without `<client>`, or an element with a stray space
+is offered to nobody. One entry, not all: a feed may also serve a legacy entry,
+as Proclaim's does. A project whose `manifests.package` isn't a package manifest
+gets a notice instead.
+
+`cwm-ars-publish` makes the matching check **before** publishing, because a
+stream is likeliest to be wrong at its first release, before there is a feed to
+read. It reads the ARS update stream and stops before the first write when its
+element, type (`packages`), client (0), folder or published state doesn't match
+the package. A stream it can't read is a warning, not a refusal.
 
 !!! note "It reports; it never fails the release"
     Nothing it finds can be undone by exiting non-zero at that point — the tag

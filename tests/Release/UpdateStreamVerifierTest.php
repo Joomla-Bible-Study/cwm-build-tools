@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace CWM\BuildTools\Tests\Release;
 
 use CWM\BuildTools\Release\UpdateStreamVerifier;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -124,5 +125,109 @@ final class UpdateStreamVerifierTest extends TestCase
             UpdateStreamVerifier::streamUrlFromManifest(__DIR__ . '/../fixtures/updates/manifest-no-server.xml')
         );
         self::assertNull(UpdateStreamVerifier::streamUrlFromManifest(__DIR__ . '/../fixtures/updates/nope.xml'));
+    }
+
+    #[Test]
+    public function the_package_element_is_derived_as_joomla_derives_it(): void
+    {
+        // PackageAdapter::getElement(): pkg_ plus the name filtered as cmd.
+        self::assertSame('pkg_example', UpdateStreamVerifier::packageElement('example'));
+        self::assertSame('pkg_example', UpdateStreamVerifier::packageElement(' ex ample '));
+        self::assertSame('pkg_hidden', UpdateStreamVerifier::packageElement('.hidden'));
+        self::assertSame('pkg_proclaim', UpdateStreamVerifier::packageElement('pro/claim!'));
+    }
+
+    #[Test]
+    public function only_a_package_manifest_with_a_name_gives_a_package_element(): void
+    {
+        $dir = __DIR__ . '/../fixtures/updates/';
+
+        self::assertSame('pkg_example', UpdateStreamVerifier::packageElementFromManifest($dir . 'package-manifest.xml'));
+        self::assertNull(UpdateStreamVerifier::packageElementFromManifest($dir . 'component-manifest.xml'));
+        self::assertNull(UpdateStreamVerifier::packageElementFromManifest($dir . 'manifest-with-server.xml'), 'No <packagename>.');
+        self::assertNull(UpdateStreamVerifier::packageElementFromManifest($dir . 'no-such-manifest.xml'));
+    }
+
+    #[Test]
+    public function entries_keep_their_identity_as_served(): void
+    {
+        // Joomla matches the text untrimmed, so the check needs it untrimmed.
+        $entry = UpdateStreamVerifier::entriesFor($this->feed('identity-trailing-space.xml'), '1.3.0')[0];
+
+        self::assertSame('pkg_example', $entry['element'], 'The display value is trimmed.');
+        self::assertSame('pkg_example ', $entry['served']['element']);
+        self::assertSame('site', $entry['served']['client']);
+        self::assertNull($entry['served']['folder']);
+
+        $entry = UpdateStreamVerifier::entriesFor($this->feed('identity-no-client.xml'), '1.3.0')[0];
+
+        self::assertNull($entry['served']['client'], 'An absent <client> is not an empty one.');
+    }
+
+    /**
+     * Feeds that are sound in every other way and offer the release to no site
+     * running pkg_example.
+     *
+     * @return array<string, array{string}>
+     */
+    public static function feedsForAnotherExtension(): array
+    {
+        return [
+            'the old component identity'      => ['identity-old-component.xml'],
+            'a package entry for the admin'   => ['identity-admin-client.xml'],
+            'a package entry with no client'  => ['identity-no-client.xml'],
+            'a stray character in the element' => ['identity-stray-element.xml'],
+            'a trailing space in the element' => ['identity-trailing-space.xml'],
+            'a package entry with a folder'   => ['identity-with-folder.xml'],
+        ];
+    }
+
+    #[Test]
+    #[DataProvider('feedsForAnotherExtension')]
+    public function a_feed_that_serves_another_extension_fails(string $fixture): void
+    {
+        $entries  = UpdateStreamVerifier::entriesFor($this->feed($fixture), '1.3.0');
+        $findings = UpdateStreamVerifier::findings($entries, '1.3.0', 'pkg_example');
+
+        self::assertCount(1, $findings, 'Only the identity is wrong in these feeds.');
+        self::assertSame('fail', $findings[0]['level']);
+        self::assertStringContainsString('no site running the package will be offered this release', $findings[0]['message']);
+    }
+
+    #[Test]
+    public function the_failure_quotes_what_was_served(): void
+    {
+        $entries  = UpdateStreamVerifier::entriesFor($this->feed('identity-stray-element.xml'), '1.3.0');
+        $findings = UpdateStreamVerifier::findings($entries, '1.3.0', 'pkg_example');
+
+        self::assertStringContainsString("#1 element ' │ pkg_example', type 'package', client 'site'", $findings[0]['message']);
+    }
+
+    #[Test]
+    public function a_legacy_entry_before_the_package_entry_passes(): void
+    {
+        // Proclaim's shape: com_proclaim first, then pkg_proclaim, at one version.
+        // The rule is that one entry serves the package, not that all do.
+        $entries = UpdateStreamVerifier::entriesFor($this->feed('identity-legacy-first.xml'), '1.3.0');
+
+        self::assertSame([], UpdateStreamVerifier::findings($entries, '1.3.0', 'pkg_example'));
+    }
+
+    #[Test]
+    public function a_numeric_client_passes(): void
+    {
+        // ExtensionAdapter takes a client name or number; 0 is site.
+        $entries = UpdateStreamVerifier::entriesFor($this->feed('identity-numeric-client.xml'), '1.3.0');
+
+        self::assertSame([], UpdateStreamVerifier::findings($entries, '1.3.0', 'pkg_example'));
+    }
+
+    #[Test]
+    public function without_a_package_the_identity_is_not_checked(): void
+    {
+        // A library's stream, or a project without manifests.package.
+        $entries = UpdateStreamVerifier::entriesFor($this->feed('identity-old-component.xml'), '1.3.0');
+
+        self::assertSame([], UpdateStreamVerifier::findings($entries, '1.3.0'));
     }
 }
