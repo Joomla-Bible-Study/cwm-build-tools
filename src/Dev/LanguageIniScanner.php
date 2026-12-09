@@ -19,9 +19,10 @@ use SplFileInfo;
  * strings load. Its language debug mode (`Language::debugFile()`) adds three
  * line checks: an odd number of quotes, a line that isn't `KEY="value"`, and a
  * reserved word as the key. This runs the same parse and the same checks, plus
- * four mistakes that load cleanly but show wrong: `_QQ_`, which stopped
- * meaning a quote in Joomla 4; two quotes in a row inside a value; a key set
- * twice; and bytes that aren't UTF-8.
+ * five mistakes that load cleanly but show wrong: two entries on one line,
+ * whose missing line break folds the second into the first value; `_QQ_`,
+ * which stopped meaning a quote in Joomla 4; two quotes in a row inside a
+ * value; a key set twice; and bytes that aren't UTF-8.
  *
  * Raw mode keeps everything between a value's outer quotes as written, on PHP
  * 8.3 to 8.5 alike, so a line that passes these checks shows as written.
@@ -199,6 +200,16 @@ final class LanguageIniScanner
             }
 
             $unescaped = str_replace('\"', '', $text);
+
+            // A second KEY=" inside the value: the line break between two
+            // entries is missing. Joomla reads the second as part of the first,
+            // and an even quote count passes its own debug check.
+            if (preg_match('#^[A-Z][A-Z0-9_:\*\-\.]*\s*=\s*"(.*)"#', $unescaped, $match)
+                && preg_match('#"\s*([A-Z][A-Z0-9_:\*\-\.]*)\s*=\s*"#', $match[1], $second)) {
+                $findings[] = $this->finding($number, 'merged', "{$second[1]} starts inside this value: two KEY=\"value\" entries share the line, so Joomla reads the second as part of the first. Put each on its own line.", $text);
+
+                continue;
+            }
 
             if (substr_count($unescaped, '"') % 2 !== 0) {
                 $findings[] = $this->finding($number, 'quotes', 'An odd number of quotes once \" is set aside, so Joomla\'s language debug reports this line. Write a quote inside a value as \".', $text);

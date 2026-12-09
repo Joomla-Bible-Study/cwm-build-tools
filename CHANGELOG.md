@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **`cwm-lint-language` reports two entries on one line.**
+  - **The miss:** when the line break between two `KEY="value"` entries is missing, Joomla reads the second as part of the first value. With an even number of quotes, the line passes Joomla's own debug pattern, and 1.51.0 passed it too.
+  - **Where:** Proclaim's task plugin has had one in every language since 10.1. Its description reads `Offers task routines for Proclaim"PLG_TASK_PROCLAIM_ANALYTICS_TITLE="Proclaim Analytics Rollup`.
+  - **Now:** the new `merged` check names the second key, ahead of the quote count, since the merge is what to fix.
+
 ## [1.51.0] - 2026-12-09
 
 ### Added

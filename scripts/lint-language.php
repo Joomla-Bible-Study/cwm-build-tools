@@ -30,6 +30,8 @@ WHAT IT DOES
     quotes     An odd number of quotes once \\" is set aside.
     format     Not a KEY="value" line. A key is upper case.
     reserved   YES, NO, NULL, FALSE, ON, OFF, NONE or TRUE as a key.
+    merged     Two KEY="value" entries on one line. Joomla reads the second
+               as part of the first value.
     qq         _QQ_, which stopped meaning a quote in Joomla 4 and shows as
                typed.
     doubled    Two quotes in a row inside a value; Joomla shows both.
