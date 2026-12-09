@@ -59,6 +59,18 @@ final class UpdateStreamVerifierTest extends TestCase
     }
 
     #[Test]
+    public function a_missing_entry_names_what_to_check(): void
+    {
+        // An unpublished category emptied cwmconnect 2.0.0's stream, and the
+        // advice was to wait for ARS, which was never going to catch up.
+        $message = UpdateStreamVerifier::findings([], '2.0.0')[0]['message'];
+
+        foreach (['its release, its category and the update stream are all', 'published', 'on this stream'] as $part) {
+            self::assertStringContainsString($part, $message);
+        }
+    }
+
+    #[Test]
     public function missing_php_minimum_and_targetplatform_are_both_reported(): void
     {
         // The null-ARS-environment shape: the entry exists, the release looks

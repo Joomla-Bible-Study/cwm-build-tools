@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **The ARS category is checked before publishing.** An update stream leaves
+  out every release in an unpublished category, so a release published into
+  one is offered to no site. cwmconnect 2.0.0 went into a category unpublished
+  when its Joomla 3 product was retired, and nothing said why its stream was
+  empty.
+  - **Unpublished:** `cwm-ars-publish` reads the category and stops before the
+    first write, naming it.
+  - **Unsupported:** a category marked unsupported only warns. The stream
+    doesn't filter on it, but no category with live releases carries it.
+  - **Failed reads:** a category it can't read warns, as the stream check does.
+- **`cwm-ars-list categories`** shows each category's published and supported
+  state.
+
+### Changed
+
+- **A missing entry names what to check.** When `cwm-verify-update-stream`
+  finds no entry at the version, it says what ARS needs before it serves an
+  item, before suggesting a re-check:
+  - the item, its release, its category and the stream all published;
+  - the item on this stream.
+
+### Fixed
+
+- **The re-check advice runs.** `cwm-release` suggested
+  `composer cwm-verify-update-stream`, which no consumer defines, so it stopped
+  with "Command is not defined". It now suggests
+  `composer exec -- cwm-verify-update-stream`, as do the command's help and
+  docs.
+
 ## [1.48.0] - 2026-12-08
 
 ### Added

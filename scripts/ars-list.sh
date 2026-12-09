@@ -104,15 +104,18 @@ rows = data.get('data', [])
 if not rows:
     print('  (no categories)')
 else:
-    print(f'  {\"ID\":>4}  {\"Title\":<40}  {\"Alias\":<25}  Type')
-    print(f'  {\"--\":>4}  {\"-----\":<40}  {\"-----\":<25}  ----')
+    print(f'  {\"ID\":>4}  {\"Title\":<40}  {\"Alias\":<25}  {\"Type\":<8}  {\"Pub\":<3}  Supported')
+    print(f'  {\"--\":>4}  {\"-----\":<40}  {\"-----\":<25}  {\"----\":<8}  {\"---\":<3}  ---------')
     for r in rows:
         a = r.get('attributes', {})
         rid = a.get('id', '?')
-        title = a.get('title', '')[:40]
-        alias = a.get('alias', '')[:25]
-        ctype = a.get('type', '')
-        print(f'  {rid:>4}  {title:<40}  {alias:<25}  {ctype}')
+        title = (a.get('title') or '')[:40]
+        alias = (a.get('alias') or '')[:25]
+        ctype = (a.get('type') or '')[:8]
+        # An unpublished category empties every update stream of its releases.
+        pub = 'yes' if str(a.get('published', '')) == '1' else 'no'
+        supported = {'1': 'yes', '0': 'no'}.get(str(a.get('is_supported', '')), '?')
+        print(f'  {rid:>4}  {title:<40}  {alias:<25}  {ctype:<8}  {pub:<3}  {supported}')
 "
 }
 

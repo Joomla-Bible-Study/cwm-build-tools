@@ -237,7 +237,9 @@ final class UpdateStreamVerifier
         if ($entries === []) {
             return [[
                 'level'   => 'fail',
-                'message' => "No <update> entry at version {$version}. The release is published and no site will be offered it.",
+                'message' => "No <update> entry at version {$version}. The release is published and no site will be offered it. "
+                    . 'ARS serves an item only when the item, its release, its category and the update stream are all '
+                    . 'published, and the item is on this stream: check those before waiting for ARS to catch up.',
             ]];
         }
 

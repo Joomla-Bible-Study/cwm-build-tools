@@ -137,7 +137,7 @@ The full release flow is documented in [Releasing](releasing.md).
 
 | Command | What it does |
 |---|---|
-| `cwm-ars-list` | List ARS categories, update streams (with each stream's client and published state), and releases. |
+| `cwm-ars-list` | List ARS categories (with each category's published and supported state), update streams (with each stream's client and published state), and releases. |
 | `cwm-ars-create-stream` | Create a new ARS Update Stream under a category. |
 | `cwm-ars-publish` | Push a built artifact to Akeeba Release System. `-s <level>` (or `ARS_SECURITY`) sets the release's security severity; an update keeps the current one. |
 | `cwm-ars-reorder` | Space out a category's `ordering` so the newest release stays the latest, with room to publish into. Plans by default; `--apply` writes, and needs `ars.timezone` so release dates don't shift. |

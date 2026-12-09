@@ -1270,8 +1270,10 @@ elif [ "$DRY_RUN" != "1" ] && [ "$TAG_ONLY" != "1" ] && [ -n "$PKG_MANIFEST" ]; 
         echo ""
         echo "  WARNING: the update stream does not serve ${VERSION} usably."
         echo "           The release IS published — this is about whether sites will see it."
-        echo "           Re-check once ARS has caught up:"
-        echo "             composer cwm-verify-update-stream -- ${VERSION}"
+        echo "           ARS serves an item only when the item, its release, its category and the"
+        echo "           stream are all published and the item is on this stream. Check those, or"
+        echo "           re-check once ARS has caught up:"
+        echo "             composer exec -- cwm-verify-update-stream ${VERSION}"
     fi
     echo ""
 fi
