@@ -24,6 +24,7 @@ require_once __DIR__ . '/../src/Build/ZipEntry.php';
 require_once __DIR__ . '/../src/Build/BuildConfig.php';
 require_once __DIR__ . '/../src/Build/ManifestReader.php';
 require_once __DIR__ . '/../src/Build/Prompt.php';
+require_once __DIR__ . '/../src/Build/ManifestEntryVerifier.php';
 require_once __DIR__ . '/../src/Build/PackageBuilder.php';
 require_once __DIR__ . '/../src/Build/PackageConfig.php';
 require_once __DIR__ . '/../src/Config/ProfileResolver.php';

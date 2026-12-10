@@ -39,6 +39,7 @@ final class BuildConfig
      * @param array{enabled: bool, timeout: int}|null $versionPrompt Optional 3-way version prompt (manifest / date-stamped / custom). Only fires when interactive AND no `--version` override is given.
      * @param list<array{source: string, output: string, ignore: list<string>}> $verifyMediaSources Source/output directory pairs; every built file in `output` must trace back to a source in `source`. `ignore` names files in `output` that are hand-maintained or vendored and so have no source.
      * @param bool                                  $verifyMediaFreshness   When true, also require every built file in `output` to be newer than the source it came from. Reuses the `verifyMediaSources` pairs.
+     * @param bool                                  $verifyManifestEntries  When true, re-open the built zip and require every file and folder its manifest lists ({@see ManifestEntryVerifier}). A zip that fails is deleted.
      */
     public function __construct(
         public readonly string $outputDir,
@@ -58,6 +59,7 @@ final class BuildConfig
         public readonly bool $verifyAssets = false,
         public readonly array $verifyMediaSources = [],
         public readonly bool $verifyMediaFreshness = false,
+        public readonly bool $verifyManifestEntries = false,
     ) {
     }
 
@@ -178,6 +180,7 @@ final class BuildConfig
             verifyAssets:          isset($cfg['verifyAssets']) ? (bool) $cfg['verifyAssets'] : false,
             verifyMediaSources:    self::mediaSourcePairs($cfg),
             verifyMediaFreshness:  isset($cfg['verifyMediaFreshness']) ? (bool) $cfg['verifyMediaFreshness'] : false,
+            verifyManifestEntries: isset($cfg['verifyManifestEntries']) ? (bool) $cfg['verifyManifestEntries'] : false,
         );
     }
 

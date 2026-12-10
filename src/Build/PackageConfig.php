@@ -62,7 +62,7 @@ final class PackageConfig
      *                                               `TokenSubstituter::resolveValue()` (`"{version}"`, `"{date}"` / `"{date:FORMAT}"`, or a literal string) and
      *                                               substituted into the manifest transiently — on disk only for the instant it is being zipped, then restored.
      * @param non-empty-list<array<string, mixed>>  $includes       Discriminated-union entries (see class doc).
-     * @param array{expectedEntries?: list<string>}|null $verify    Optional self-verify block.
+     * @param array{expectedEntries?: list<string>, manifestEntries?: bool}|null $verify    Optional self-verify block. `manifestEntries` checks the outer zip and every child this build produced against its manifest.
      */
     public function __construct(
         public readonly string $manifest,
@@ -159,8 +159,15 @@ final class PackageConfig
                 throw new \InvalidArgumentException('package.verify.expectedEntries must be an array of strings');
             }
 
+            $manifestEntries = $cfg['verify']['manifestEntries'] ?? false;
+
+            if (!is_bool($manifestEntries)) {
+                throw new \InvalidArgumentException('package.verify.manifestEntries must be true or false');
+            }
+
             $verify = [
                 'expectedEntries' => array_values(array_map('strval', $expected)),
+                'manifestEntries' => $manifestEntries,
             ];
         }
 

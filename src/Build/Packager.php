@@ -109,6 +109,10 @@ final class Packager
                 $manifestSubstitution->restore();
             }
 
+            if ($this->manifestEntriesEnabled()) {
+                $this->verifyOuterManifest($outputPath);
+            }
+
             if ($this->config->verify !== null) {
                 $this->verifyOutputZip($outputPath, $this->config->verify);
             }
@@ -194,6 +198,8 @@ final class Packager
 
         $builder    = new PackageBuilder($this->parentBuild, $this->projectRoot, $this->verbose);
         $producedAt = $builder->build($outerVersion);
+
+        $this->verifyChild($producedAt, $include['outputName'], $this->parentBuild->verifyManifestEntries);
 
         $this->copy($producedAt, $stagedPath);
 
@@ -300,6 +306,8 @@ final class Packager
             usort($matches, static fn (string $a, string $b): int => filemtime($b) <=> filemtime($a));
         }
 
+        $this->verifyChild($matches[0], $include['outputName'], false);
+
         $this->copy($matches[0], $stagedPath);
 
         return $stagedPath;
@@ -329,6 +337,10 @@ final class Packager
 
         echo "  -> prebuilt {$include['outputName']} (from " . basename($matches[0]) . ")\n";
 
+        if ($this->manifestEntriesEnabled()) {
+            echo "  Manifest: {$include['outputName']} not checked: a prebuilt zip comes from another build.\n";
+        }
+
         $this->copy($matches[0], $stagedPath);
 
         return $stagedPath;
@@ -346,6 +358,8 @@ final class Packager
         $childConfig = BuildConfig::fromArray($include['config']);
         $builder     = new PackageBuilder($childConfig, $this->projectRoot, $this->verbose);
         $producedAt  = $builder->build();
+
+        $this->verifyChild($producedAt, $include['outputName'], $childConfig->verifyManifestEntries);
 
         $this->copy($producedAt, $stagedPath);
 
@@ -413,6 +427,58 @@ final class Packager
         }
 
         $zip->close();
+    }
+
+    /**
+     * Whether `package.verify.manifestEntries` is on.
+     */
+    private function manifestEntriesEnabled(): bool
+    {
+        return ($this->config->verify['manifestEntries'] ?? false) === true;
+    }
+
+    /**
+     * Require every file and folder a child zip this build produced lists.
+     *
+     * A zip that fails is deleted where it was built, so a later prebuilt
+     * include can't bundle it. A child its own build config already checked
+     * is not checked twice.
+     *
+     * @throws \RuntimeException When the child lacks a listed entry.
+     */
+    private function verifyChild(string $zipPath, string $label, bool $checkedByBuilder): void
+    {
+        if (!$this->manifestEntriesEnabled() || $checkedByBuilder) {
+            return;
+        }
+
+        try {
+            $checked = (new ManifestEntryVerifier())->assertComplete($zipPath, $label);
+        } catch (\RuntimeException $e) {
+            @unlink($zipPath);
+
+            throw $e;
+        }
+
+        echo "  Manifest: $label has all $checked listed entries.\n";
+    }
+
+    /**
+     * Require every child zip and file the package manifest lists.
+     *
+     * @throws \RuntimeException When the outer zip lacks a listed entry; it is deleted.
+     */
+    private function verifyOuterManifest(string $outputPath): void
+    {
+        try {
+            $checked = (new ManifestEntryVerifier())->assertComplete($outputPath, basename($outputPath));
+        } catch (\RuntimeException $e) {
+            @unlink($outputPath);
+
+            throw $e;
+        }
+
+        echo "  Manifest: " . basename($outputPath) . " has all $checked listed entries.\n";
     }
 
     /**
