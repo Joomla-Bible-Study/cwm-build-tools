@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.52.0] - 2026-12-09
+
 ### Added
 
 - **`build.verifyManifestEntries` and `package.verify.manifestEntries`: every file a manifest lists must be in its zip.**
