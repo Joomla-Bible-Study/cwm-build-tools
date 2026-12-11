@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **`cwm-site-create --role test` puts test sites in one shared folder by default.**
+  - **Where:** `$CWM_SITES_DIR/<id>`, or `~/Sites-Tests/<id>` when it isn't set, whatever the project. A leading `~/` in the variable means the home folder. `--path` still wins, and a dev site still defaults to a folder beside the project.
+  - **Why:** one folder for every project's test sites is one folder to keep out of backup, sync and real-time scanning. On a Mac running such agents, an install into a test site in the home folder intermittently failed in Joomla's own clean-up (`Folder::delete: Could not delete folder`), and a deleted file came back.
+- **A test site mounts no source tree.**
+  - **Why:** a dev site's links point into the source, so it is mounted where they resolve, and that forces the site to sit within three levels of the source. A test site holds an installed copy and links to nothing.
+  - **Effect:** a test site can now live anywhere, for example in the home folder while the source is on another volume, and needs nothing from the project's disk once it is made.
+
 ## [1.53.0] - 2026-12-11
 
 ### Added

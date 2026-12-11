@@ -92,8 +92,9 @@ USAGE
   composer site-create -- <id> [options]
 
 OPTIONS
-      --path <dir>      Where the site lives. Default: a folder named <id> beside
-                        the project.
+      --path <dir>      Where the site lives. Default for a test site: a folder
+                        named <id> in \$CWM_SITES_DIR, or in ~/Sites-Tests. For a
+                        dev site: a folder named <id> beside the project.
       --php <x.y>       PHP version. Default 8.4.
       --db-port <n>     Host port for the database. Default: first free port from
                         33061, so several sites can run together.
@@ -111,7 +112,8 @@ OPTIONS
                         installed copy, for exercising the built package. A
                         test site also turns off DDEV's Mutagen sync, so what
                         the site writes is on the host at once for the checks
-                        that read it there.
+                        that read it there, and mounts no source tree, so it
+                        can live anywhere.
       --no-register     Do not touch build.properties (this also means no
                         linking, which needs the site recorded there).
       --stack-only      Stop after the DDEV stack; do not install Joomla.
@@ -122,6 +124,9 @@ OPTIONS
 ENVIRONMENT
   CWM_JOOMLA_PACKAGE_URL   Fetch the Joomla package from here (a mirror, or a
                            file:// zip) instead of GitHub.
+  CWM_SITES_DIR            The folder test sites go in when --path is not
+                           given, shared by every project. Default ~/Sites-Tests.
+                           Keep it out of backup, sync and real-time scanning.
 
 HELP;
 
@@ -157,11 +162,18 @@ if ($source === false) {
     exit(1);
 }
 
-$path = (new PathResolver())->canonical(Flags::value($argv, '--path') ?? \dirname($projectRoot) . '/' . $id);
+$role     = Flags::value($argv, '--role') ?? 'dev';
+$resolver = new PathResolver();
+$path     = $resolver->canonical(Flags::value($argv, '--path') ?? $resolver->defaultSitePath(
+    $id,
+    $role,
+    $projectRoot,
+    getenv('CWM_SITES_DIR') ?: null,
+    getenv('HOME') ?: ''
+));
 
 try {
     $port = Flags::value($argv, '--db-port');
-    $role = Flags::value($argv, '--role') ?? 'dev';
     $spec = new SiteSpec(
         $id,
         $path,

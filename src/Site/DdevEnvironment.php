@@ -38,7 +38,7 @@ final class DdevEnvironment
             'write .ddev/' . DdevConfig::COMPOSE_OVERRIDE . ' with these mounts:',
         ];
 
-        foreach ($this->planner->plan($spec->path, $spec->sourceRoots) as $mount) {
+        foreach ($this->planner->plan($spec->path, $this->mountedSources($spec)) as $mount) {
             $steps[] = '    ' . $mount->host . ' -> ' . $mount->container;
         }
 
@@ -55,7 +55,7 @@ final class DdevEnvironment
     public function provision(SiteSpec $spec, callable $log): void
     {
         $name   = $this->config->projectName($spec->id);
-        $mounts = $this->planner->plan($spec->path, $spec->sourceRoots);
+        $mounts = $this->planner->plan($spec->path, $this->mountedSources($spec));
 
         $this->preflight();
         $this->checkTarget($spec);
@@ -83,6 +83,21 @@ final class DdevEnvironment
 
         $log('Starting the project (the first start pulls images and can take several minutes)');
         $this->must(['ddev', 'start', '--skip-confirmation'], $spec->path, 'ddev start failed', true);
+    }
+
+    /**
+     * The source trees to mount into $spec's container.
+     *
+     * A dev site's links point into the source, so the source is mounted where
+     * they resolve. A test site holds an installed copy and links to nothing, so
+     * it mounts none: it then needs nothing from the project's disk, and can live
+     * anywhere, however far from the source.
+     *
+     * @return list<string>
+     */
+    private function mountedSources(SiteSpec $spec): array
+    {
+        return $spec->role === 'test' ? [] : $spec->sourceRoots;
     }
 
     /**

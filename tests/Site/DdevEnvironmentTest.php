@@ -98,6 +98,23 @@ class DdevEnvironmentTest extends TestCase
     }
 
     #[Test]
+    public function aTestSiteMountsOnlyItselfSoItCanLiveFarFromTheSource(): void
+    {
+        // Five levels below its common ancestor with the source: a dev site there
+        // is refused, because its relative links could not resolve.
+        $deep = new SiteSpec('t', $this->tmp . '/a/b/c/d/t', '8.3', 33061, [$this->tmp . '/GitHub/proj'], false, 'test');
+
+        $this->environment($this->runner())->provision($deep, static function (): void {
+        });
+
+        $override = (string) file_get_contents($this->tmp . '/a/b/c/d/t/.ddev/' . DdevConfig::COMPOSE_OVERRIDE);
+
+        $this->assertStringContainsString($this->tmp . '/a/b/c/d/t:', $override, 'the site is mounted at its own path');
+        $this->assertStringNotContainsString('GitHub/proj', $override, 'no source tree is mounted');
+        $this->assertStringNotContainsString('GitHub/proj', implode("\n", $this->environment($this->runner())->plan($deep)));
+    }
+
+    #[Test]
     public function theOverrideCarriesTheMountsThatMakeRelativeLinksResolve(): void
     {
         $this->environment($this->runner())->provision($this->spec(), static function (): void {
