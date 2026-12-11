@@ -78,6 +78,31 @@ class DdevConfigTest extends TestCase
     }
 
     #[Test]
+    public function aPerformanceModeIsPassedToDdevOnlyWhenOneIsGiven(): void
+    {
+        $this->assertContains('--performance-mode=none', $this->config->configArgs('x', '8.3', 33061, performanceMode: 'none'));
+        $this->assertSame([], array_values(array_filter(
+            $this->config->configArgs('x', '8.3', 33061),
+            static fn (string $arg): bool => str_starts_with($arg, '--performance-mode'),
+        )));
+    }
+
+    #[Test]
+    public function aPerformanceModeDdevDoesNotKnowIsRefused(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+
+        $this->config->configArgs('x', '8.3', 33061, performanceMode: 'fast');
+    }
+
+    #[Test]
+    public function aTestSiteTurnsMutagenOffAndADevSiteKeepsDdevsDefault(): void
+    {
+        $this->assertSame('none', $this->config->performanceMode('test'));
+        $this->assertNull($this->config->performanceMode('dev'));
+    }
+
+    #[Test]
     public function theComposeOverrideListsEveryMountAndExplainsIt(): void
     {
         $yaml = $this->config->composeOverride([

@@ -227,6 +227,13 @@ mirror or a local zip.
   always, and reach its database at the `db_host` recorded in `build.properties`,
   because the host `configuration.php` names (`db`) only resolves inside the
   container. A `role=test` site is the one to exercise them on.
+- **Installing the built zip again** with `cwm-install-zip` runs Joomla's own
+  `extension:install` inside the site's container through `ddev exec`, for the
+  same reason. `Dev\JoomlaCli` builds that command, so a project's own scripts
+  can run Joomla's CLI the same way on a MAMP site or a DDEV one.
+- **A test site runs without Mutagen** (`performance_mode: none`). It is checked
+  from the host, and with Mutagen, DDEV's default on macOS, what the site writes
+  reaches the host only after a sync. A dev site keeps DDEV's default.
 - **Linking** (`--role dev`, the default) replaces the installed copy with links
   to your source, so edits reach the site as you save (a new file appears inside
   the container in tens of milliseconds, and PHP's opcache picks up an edit

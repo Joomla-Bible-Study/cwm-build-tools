@@ -34,7 +34,7 @@ final class DdevEnvironment
             'check that ddev and Docker are available',
             'check that DDEV\'s usage-statistics question has been answered',
             'create ' . $spec->path,
-            'ddev config ' . implode(' ', \array_slice($this->config->configArgs($name, $spec->phpVersion, $spec->dbHostPort), 1)),
+            'ddev config ' . implode(' ', \array_slice($this->configArgs($name, $spec), 1)),
             'write .ddev/' . DdevConfig::COMPOSE_OVERRIDE . ' with these mounts:',
         ];
 
@@ -66,7 +66,7 @@ final class DdevEnvironment
 
         $log('Configuring DDEV project "' . $name . '"');
         $this->must(
-            array_merge(['ddev'], $this->config->configArgs($name, $spec->phpVersion, $spec->dbHostPort)),
+            array_merge(['ddev'], $this->configArgs($name, $spec)),
             $spec->path,
             'ddev config failed'
         );
@@ -83,6 +83,22 @@ final class DdevEnvironment
 
         $log('Starting the project (the first start pulls images and can take several minutes)');
         $this->must(['ddev', 'start', '--skip-confirmation'], $spec->path, 'ddev start failed', true);
+    }
+
+    /**
+     * The `ddev config` arguments for $spec, including the performance mode its
+     * role needs. See {@see DdevConfig::performanceMode()}.
+     *
+     * @return list<string>
+     */
+    private function configArgs(string $name, SiteSpec $spec): array
+    {
+        return $this->config->configArgs(
+            $name,
+            $spec->phpVersion,
+            $spec->dbHostPort,
+            performanceMode: $this->config->performanceMode($spec->role)
+        );
     }
 
     /**

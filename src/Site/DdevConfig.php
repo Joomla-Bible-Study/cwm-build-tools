@@ -40,8 +40,13 @@ final class DdevConfig
      *
      * @return list<string>
      */
-    public function configArgs(string $projectName, string $phpVersion, int $dbHostPort, string $database = 'mariadb:11.4'): array
-    {
+    public function configArgs(
+        string $projectName,
+        string $phpVersion,
+        int $dbHostPort,
+        string $database = 'mariadb:11.4',
+        ?string $performanceMode = null,
+    ): array {
         if (!preg_match('/^\d+\.\d+$/', $phpVersion)) {
             throw new \InvalidArgumentException(\sprintf('PHP version "%s" must look like 8.3.', $phpVersion));
         }
@@ -50,7 +55,11 @@ final class DdevConfig
             throw new \InvalidArgumentException(\sprintf('Database port %d is outside 1024-65535.', $dbHostPort));
         }
 
-        return [
+        if ($performanceMode !== null && !\in_array($performanceMode, ['none', 'mutagen', 'nfs', 'global'], true)) {
+            throw new \InvalidArgumentException(\sprintf('Performance mode "%s" is not one DDEV knows.', $performanceMode));
+        }
+
+        $args = [
             'config',
             '--project-type=joomla',
             '--php-version=' . $phpVersion,
@@ -59,6 +68,26 @@ final class DdevConfig
             '--project-name=' . $projectName,
             '--host-db-port=' . $dbHostPort,
         ];
+
+        if ($performanceMode !== null) {
+            $args[] = '--performance-mode=' . $performanceMode;
+        }
+
+        return $args;
+    }
+
+    /**
+     * The DDEV performance mode a site of $role needs, or null for DDEV's default.
+     *
+     * A test site is checked from the host: the install log, the files the
+     * package installed, the files a reset removes. With Mutagen, which DDEV
+     * uses by default on macOS, those reach the host only after a sync, so the
+     * checks could read the site as it was. A plain mount shows each write on
+     * both sides at once. A dev site keeps the default, for speed.
+     */
+    public function performanceMode(string $role): ?string
+    {
+        return $role === 'test' ? 'none' : null;
     }
 
     /**

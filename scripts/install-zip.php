@@ -14,6 +14,10 @@ declare(strict_types=1);
  * triggers Joomla's upgrade path (the install scriptfile's `update()`
  * method + any update.sql migrations declared in the manifest).
  *
+ * A DDEV test site, such as one `cwm-site-create --role test` made, runs the
+ * CLI inside its container through `ddev exec`, where its database host
+ * resolves. The command is the same `extension:install`.
+ *
  * This is the artifact-validation complement to `cwm-link`: where
  * cwm-link symlinks the dev source for fast iteration, install-zip
  * deploys the SHIPPED artifact for end-to-end checks (dist exclusions,
@@ -24,6 +28,7 @@ require_once __DIR__ . '/../src/Build/DistZipResolver.php';
 require_once __DIR__ . '/../src/Cli/Flags.php';
 require_once __DIR__ . '/../src/Dev/InstallConfig.php';
 require_once __DIR__ . '/../src/Dev/PropertiesReader.php';
+require_once __DIR__ . '/../src/Dev/JoomlaCli.php';
 require_once __DIR__ . '/../src/Dev/ExtensionInstaller.php';
 
 use CWM\BuildTools\Build\DistZipResolver;
@@ -47,6 +52,13 @@ WHAT IT DOES
   scriptfile's `update()` runs, and any `update.sql` migrations from
   the manifest are applied. This is the right way to exercise the
   upgrade flow before cutting a release.
+
+  A DDEV site (one with .ddev/config.yaml at its root, such as a site
+  `cwm-site-create --role test` made) runs the same command inside its
+  container through `ddev exec`, because the database host its
+  configuration.php names only resolves there. A zip outside the site
+  is copied into a folder of its own in the site's tmp/ for the install,
+  and the folder is removed afterwards.
 
 PREREQUISITES
   - cwm-build.config.json with `build.outputGlob` set

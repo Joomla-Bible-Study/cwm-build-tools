@@ -80,6 +80,24 @@ class DdevEnvironmentTest extends TestCase
     }
 
     #[Test]
+    public function aTestSiteIsConfiguredWithMutagenOffAndADevSiteIsNot(): void
+    {
+        $test = new SiteSpec('j6', $this->tmp . '/Sites/j6', '8.3', 33061, [$this->tmp . '/GitHub/proj'], false, 'test');
+
+        $testRunner = $this->runner();
+        $this->environment($testRunner)->provision($test, static function (): void {
+        });
+
+        $devRunner = $this->runner();
+        $this->environment($devRunner)->provision($this->spec(true), static function (): void {
+        });
+
+        $this->assertStringContainsString('--performance-mode=none', $testRunner->commandLines()[2]);
+        $this->assertStringNotContainsString('--performance-mode', $devRunner->commandLines()[2]);
+        $this->assertStringContainsString('--performance-mode=none', implode("\n", $this->environment($this->runner())->plan($test)));
+    }
+
+    #[Test]
     public function theOverrideCarriesTheMountsThatMakeRelativeLinksResolve(): void
     {
         $this->environment($this->runner())->provision($this->spec(), static function (): void {
