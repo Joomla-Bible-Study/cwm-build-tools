@@ -234,6 +234,13 @@ mirror or a local zip.
 - **A test site runs without Mutagen** (`performance_mode: none`). It is checked
   from the host, and with Mutagen, DDEV's default on macOS, what the site writes
   reaches the host only after a sync. A dev site keeps DDEV's default.
+- **Test sites share one folder.** Without `--path`, a test site goes in
+  `$CWM_SITES_DIR`, or `~/Sites-Tests`, under its id, whatever the project. It
+  mounts no source tree, since it holds an installed copy and links to nothing,
+  so it can live anywhere and needs nothing from the project's disk. One folder
+  for every project's test sites is one folder to keep out of backup, sync and
+  real-time scanning, which can interfere with an installer's own clean-up. A dev
+  site still defaults to a folder beside the project, where its links resolve.
 - **Linking** (`--role dev`, the default) replaces the installed copy with links
   to your source, so edits reach the site as you save (a new file appears inside
   the container in tens of milliseconds, and PHP's opcache picks up an edit

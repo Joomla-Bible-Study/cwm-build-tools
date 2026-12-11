@@ -67,4 +67,28 @@ class PathResolverTest extends TestCase
 
         (new PathResolver())->canonical('');
     }
+
+    #[Test]
+    public function aTestSiteDefaultsToTheSharedFolderForTestSites(): void
+    {
+        $resolver = new PathResolver();
+
+        $this->assertSame('/Users/dev/Sites-Tests/proclaim-test', $resolver->defaultSitePath('proclaim-test', 'test', '/Volumes/x/GitHub/Proclaim', null, '/Users/dev'));
+        $this->assertSame('/Users/dev/Sites-Tests/proclaim-test', $resolver->defaultSitePath('proclaim-test', 'test', '/Volumes/x/GitHub/Proclaim', '', '/Users/dev/'));
+    }
+
+    #[Test]
+    public function cwmSitesDirChoosesTheFolderAndATildeMeansHome(): void
+    {
+        $resolver = new PathResolver();
+
+        $this->assertSame('/srv/tests/livingword-test', $resolver->defaultSitePath('livingword-test', 'test', '/p/LivingWord', '/srv/tests/', '/Users/dev'));
+        $this->assertSame('/Users/dev/My Tests/livingword-test', $resolver->defaultSitePath('livingword-test', 'test', '/p/LivingWord', '~/My Tests', '/Users/dev'));
+    }
+
+    #[Test]
+    public function aDevSiteStillDefaultsToAFolderBesideTheProject(): void
+    {
+        $this->assertSame('/Volumes/x/GitHub/j6', (new PathResolver())->defaultSitePath('j6', 'dev', '/Volumes/x/GitHub/Proclaim', '/srv/tests', '/Users/dev'));
+    }
 }

@@ -66,4 +66,35 @@ final class PathResolver
 
         return '/' . implode('/', $out);
     }
+
+    /**
+     * Where a site lives when `--path` is not given.
+     *
+     * A test site goes in the developer's folder for test sites: $sitesDir (from
+     * `CWM_SITES_DIR`), or `~/Sites-Tests`. Its installed copy needs nothing
+     * from the project, so one folder can hold every project's test sites, and
+     * that is one folder to keep out of backup, sync and real-time scanning. A
+     * dev site goes beside the project, where the links `cwm-link` writes resolve.
+     *
+     * @param  string       $id           The site id.
+     * @param  string       $role         `dev` or `test`.
+     * @param  string       $projectRoot  Absolute path of the project.
+     * @param  string|null  $sitesDir     The folder for test sites; a leading `~/` means $home.
+     * @param  string       $home         The developer's home folder.
+     */
+    public function defaultSitePath(string $id, string $role, string $projectRoot, ?string $sitesDir, string $home): string
+    {
+        if ($role !== 'test') {
+            return \dirname($projectRoot) . '/' . $id;
+        }
+
+        $home = rtrim($home, '/');
+        $dir  = $sitesDir !== null && $sitesDir !== '' ? $sitesDir : $home . '/Sites-Tests';
+
+        if ($dir === '~' || str_starts_with($dir, '~/')) {
+            $dir = $home . substr($dir, 1);
+        }
+
+        return rtrim($dir, '/') . '/' . $id;
+    }
 }
