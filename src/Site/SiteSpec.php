@@ -16,6 +16,7 @@ final class SiteSpec
      * @param  int           $dbHostPort   Host port the database is published on.
      * @param  list<string>  $sourceRoots  Absolute host paths of the trees to mount.
      * @param  bool          $force        Reconfigure a site that already exists.
+     * @param  string        $role         `dev` (linked to the source) or `test` (keeps the installed copy).
      */
     public function __construct(
         public readonly string $id,
@@ -24,6 +25,7 @@ final class SiteSpec
         public readonly int $dbHostPort,
         public readonly array $sourceRoots,
         public readonly bool $force = false,
+        public readonly string $role = 'dev',
     ) {
     }
 }

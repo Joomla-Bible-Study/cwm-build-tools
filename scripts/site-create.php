@@ -108,7 +108,10 @@ OPTIONS
                         matching build.outputGlob in cwm-build.config.json; the
                         default, skipped with a note if there is none) or "none".
       --role <r>        dev (default): link the source in. test: keep the
-                        installed copy, for exercising the built package.
+                        installed copy, for exercising the built package. A
+                        test site also turns off DDEV's Mutagen sync, so what
+                        the site writes is on the host at once for the checks
+                        that read it there.
       --no-register     Do not touch build.properties (this also means no
                         linking, which needs the site recorded there).
       --stack-only      Stop after the DDEV stack; do not install Joomla.
@@ -158,6 +161,7 @@ $path = (new PathResolver())->canonical(Flags::value($argv, '--path') ?? \dirnam
 
 try {
     $port = Flags::value($argv, '--db-port');
+    $role = Flags::value($argv, '--role') ?? 'dev';
     $spec = new SiteSpec(
         $id,
         $path,
@@ -165,6 +169,7 @@ try {
         $port !== null ? (int) $port : (new PortFinder())->firstFree(33061),
         [$source],
         Flags::has($argv, ['--force']),
+        $role,
     );
 
     $environment = new DdevEnvironment(
@@ -210,7 +215,6 @@ try {
     // The site is described and checked now, so an id that collides with one already
     // in build.properties, a role that does not exist, or a credentials file git would
     // commit stops the run before anything is provisioned.
-    $role      = Flags::value($argv, '--role') ?? 'dev';
     $register  = $installJoomla && !Flags::has($argv, ['--no-register']);
     $propsFile = $projectRoot . '/build.properties';
     $registrar = new SiteRegistrar();

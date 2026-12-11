@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **`cwm-install-zip` installs into a DDEV test site.**
+  - **The gap:** it ran `cli/joomla.php extension:install` on the host. A DDEV site's `configuration.php` names its database `db`, a name only the container resolves, so the install failed on every site `cwm-site-create` makes. Proclaim and LivingWord gate on one shared MAMP site for that reason.
+  - **Now:** a site with `.ddev/config.yaml` at its root runs the same `extension:install` inside its container through `ddev exec`. `ExtensionInstaller::uninstall()` takes the same route.
+  - **A zip outside the site** is copied into a folder of its own under the site's `tmp/`, which is removed afterwards. Joomla deletes `tmp/<archive name>` when an install finishes and unpacks beside the archive. In its own folder the copy is never Joomla's to delete, and what Joomla unpacks goes when the folder does.
+  - **`Dev\JoomlaCli`** builds the command, for a consuming project's own scripts as well: host PHP or `ddev exec`, and where a site path sits inside the container.
+  - **Checked on a real site:** Proclaim's package installed into a `cwm-site-create --role test` site (Joomla 6.1.3, PHP 8.3) in about 5 seconds, with nothing left in `tmp/`.
+
+### Changed
+
+- **`cwm-site-create --role test` turns off DDEV's Mutagen sync** (`performance_mode: none`).
+  - **Why:** a test site is checked from the host: the install log, the files a package installed, the files a reset removes. With Mutagen, DDEV's default on macOS, those reach the host only after a sync.
+  - **A dev site** keeps DDEV's default, for speed.
+
 ## [1.52.0] - 2026-12-09
 
 ### Added
