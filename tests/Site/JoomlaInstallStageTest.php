@@ -173,6 +173,57 @@ class JoomlaInstallStageTest extends TestCase
     }
 
     #[Test]
+    public function aTestSiteHasItsGuidedToursTurnedOffOnceJoomlaBoots(): void
+    {
+        $runner = new FakeRunner();
+        $test   = new SiteSpec('j6', $this->tmp . '/Sites/j6', '8.3', 33061, [$this->tmp . '/proj'], false, 'test');
+
+        $this->stage($runner, new FakeJoomlaSource())->run($test, $this->settings(), $this->quiet());
+
+        $lines = $runner->commandLines();
+        $boot  = array_key_first(array_filter($lines, static fn (string $l): bool => str_contains($l, 'extension:list')));
+        $tours = array_key_first(array_filter($lines, static fn (string $l): bool => str_contains($l, 'guidedtours')));
+
+        $this->assertNotNull($tours, 'the guided tours are turned off');
+        $this->assertGreaterThan($boot, $tours, 'after the boot check');
+        $this->assertStringContainsString("'mysql'", $lines[$tours]);
+        $this->assertStringContainsString("'--database=db'", $lines[$tours]);
+        $this->assertStringContainsString('UPDATE jabcd_extensions SET enabled = 0', $lines[$tours]);
+        $this->assertContains(
+            'turn off Joomla\'s guided tours, whose welcome tour would send every admin page the checks open back to the dashboard',
+            $this->stage(new FakeRunner(), new FakeJoomlaSource())->plan($test, $this->settings())
+        );
+    }
+
+    #[Test]
+    public function aDevSiteKeepsItsGuidedTours(): void
+    {
+        $runner = new FakeRunner();
+
+        $this->stage($runner, new FakeJoomlaSource())->run($this->spec(), $this->settings(), $this->quiet());
+
+        $this->assertStringNotContainsString('guidedtours', implode("\n", $runner->commandLines()));
+        $this->assertStringNotContainsString('guided tours', implode("\n", $this->stage(new FakeRunner(), new FakeJoomlaSource())->plan($this->spec(), $this->settings())));
+    }
+
+    #[Test]
+    public function guidedToursThatCannotBeTurnedOffAreAWarningNotAFailure(): void
+    {
+        $runner = new FakeRunner([], null, static function (string $line): ?CommandResult {
+            return str_contains($line, 'guidedtours') ? new CommandResult(1, '', 'ERROR 2002') : null;
+        });
+        $test = new SiteSpec('j6', $this->tmp . '/Sites/j6', '8.3', 33061, [$this->tmp . '/proj'], false, 'test');
+        $log  = [];
+
+        $version = $this->stage($runner, new FakeJoomlaSource())->run($test, $this->settings(), static function (string $line) use (&$log): void {
+            $log[] = $line;
+        });
+
+        $this->assertSame('6.1.4', $version, 'the install still succeeds');
+        $this->assertNotEmpty(array_filter($log, static fn (string $l): bool => str_starts_with($l, 'Warning: the guided tours could not be turned off')));
+    }
+
+    #[Test]
     public function installedButNotBootingIsReported(): void
     {
         $runner = new FakeRunner([], null, static function (string $line): ?CommandResult {

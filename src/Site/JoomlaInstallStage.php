@@ -26,12 +26,18 @@ final class JoomlaInstallStage
      */
     public function plan(SiteSpec $spec, JoomlaSettings $settings): array
     {
-        return [
+        $steps = [
             'download Joomla ' . ($settings->version ?? '(latest stable)') . ' into ' . $spec->path,
             'wait until the files are visible inside the container',
             'run Joomla\'s headless installer (table prefix ' . $settings->dbPrefix . ', admin "' . $settings->adminUsername . '")',
             'check that Joomla boots against the new database',
         ];
+
+        if ($spec->role === 'test') {
+            $steps[] = 'turn off Joomla\'s guided tours, whose welcome tour would send every admin page the checks open back to the dashboard';
+        }
+
+        return $steps;
     }
 
     /**
@@ -98,7 +104,44 @@ final class JoomlaInstallStage
             throw new SiteException($this->failure('Joomla installed but does not boot', $boot, $settings) . $partial);
         }
 
+        if ($spec->role === 'test') {
+            $this->turnOffGuidedTours($spec, $settings, $db, $log);
+        }
+
         return $version;
+    }
+
+    /**
+     * Disables the guided tours plugin on a test site.
+     *
+     * A fresh install starts the "Welcome to Joomla!" tour on the first admin
+     * visit, and the tour's script sends every admin page back to the
+     * dashboard, so a check that opens an admin form never reaches it. A test
+     * site exists for such checks. SQL rather than `extension:disable`, which
+     * only Joomla 6.1 and later have.
+     *
+     * A failure is a warning, not an error: the site is installed and usable.
+     *
+     * @param  array{host: string, name: string, user: string, password: string}  $db
+     * @param  callable(string): void                                               $log
+     */
+    private function turnOffGuidedTours(SiteSpec $spec, JoomlaSettings $settings, array $db, callable $log): void
+    {
+        $log('Turning off the guided tours');
+
+        $result = $this->environment->exec($spec, [
+            'mysql',
+            '--host=' . $db['host'],
+            '--user=' . $db['user'],
+            '--password=' . $db['password'],
+            '--database=' . $db['name'],
+            '--execute=UPDATE ' . $settings->dbPrefix . "extensions SET enabled = 0 WHERE type = 'plugin' AND folder = 'system' AND element = 'guidedtours'",
+        ]);
+
+        if (!$result->ok()) {
+            $log('Warning: the guided tours could not be turned off (exit ' . $result->exitCode . '). '
+                . 'Until the "System - Guided Tours" plugin is disabled, admin pages a check opens go back to the dashboard.');
+        }
     }
 
     /**
