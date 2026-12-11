@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.54.0] - 2026-12-11
+
 ### Changed
 
 - **`cwm-site-create --role test` puts test sites in one shared folder by default.**
