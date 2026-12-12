@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A test site from `cwm-site-create --role test` has Joomla's guided tours turned off.**
+  - **The problem:** a fresh install starts the "Welcome to Joomla!" tour on the first admin visit, and the tour's script sends every admin page back to the dashboard. An end-to-end check that opens an admin form never reaches it: a Proclaim API test timed out on the account form's Save button. A long-lived site, where someone dismissed the tour once, never shows this.
+  - **The fix:** once Joomla boots, the "System - Guided Tours" plugin is disabled with SQL, as Proclaim's CI already does for its throwaway site. SQL rather than `extension:disable`, which only Joomla 6.1 and later have. A failure is reported as a warning, since the site is installed and usable.
+  - **Unchanged:** a dev site keeps its tours. A test site made by an earlier release still needs the plugin disabled by hand.
+
 ## [1.54.0] - 2026-12-11
 
 ### Changed

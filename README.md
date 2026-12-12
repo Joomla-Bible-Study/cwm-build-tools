@@ -234,6 +234,10 @@ mirror or a local zip.
 - **A test site runs without Mutagen** (`performance_mode: none`). It is checked
   from the host, and with Mutagen, DDEV's default on macOS, what the site writes
   reaches the host only after a sync. A dev site keeps DDEV's default.
+- **A test site has Joomla's guided tours turned off.** A fresh install starts
+  the "Welcome to Joomla!" tour on the first admin visit, and the tour sends
+  every admin page back to the dashboard, so a check that opens an admin form
+  never reaches it. A dev site keeps them.
 - **Test sites share one folder.** Without `--path`, a test site goes in
   `$CWM_SITES_DIR`, or `~/Sites-Tests`, under its id, whatever the project. It
   mounts no source tree, since it holds an installed copy and links to nothing,
