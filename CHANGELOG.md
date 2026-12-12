@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.54.3] - 2026-12-12
+
 ### Fixed
 
 - **`cwm-article` and `cwm-ars-create-stream` no longer misread a match as a miss.**
