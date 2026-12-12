@@ -234,10 +234,10 @@ else
     # before we can print the friendly diagnostic below.
     TOKEN=$(op item get "CWM ARS API Token" --vault CWM --fields label=credential --reveal 2>&1 || true)
 
-    if [ -z "$TOKEN" ] || echo "$TOKEN" | grep -q '\[ERROR\]'; then
+    if [ -z "$TOKEN" ] || grep -q '\[ERROR\]' <<< "$TOKEN"; then
         echo ""
         echo "Error: Could not retrieve API token from 1Password."
-        if echo "$TOKEN" | grep -q '\[ERROR\]'; then
+        if grep -q '\[ERROR\]' <<< "$TOKEN"; then
             echo "1Password said: ${TOKEN}"
         fi
         echo ""
