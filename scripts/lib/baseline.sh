@@ -153,3 +153,50 @@ cwm_baseline_asset_from_glob() {
 cwm_baseline_dir_from_glob() {
     dirname "$1"
 }
+
+# The sha256 of a file, as lowercase hex.
+#
+# sha256sum where it exists (Linux, recent macOS), else shasum -a 256 (older
+# macOS). Both print the digest first.
+#
+# Arguments:
+#   $1  The file.
+#
+# Outputs:
+#   The 64-character hex digest on stdout. Returns non-zero, printing nothing,
+#   when the file cannot be read.
+cwm_file_sha256() {
+    local sum
+
+    if command -v sha256sum > /dev/null 2>&1; then
+        sum="$(sha256sum "$1" 2>/dev/null)" || return 1
+    else
+        sum="$(shasum -a 256 "$1" 2>/dev/null)" || return 1
+    fi
+
+    printf '%s\n' "${sum%% *}"
+}
+
+# Whether a release asset's digest names the same file as a local sha256.
+#
+# GitHub reports an asset's digest as "sha256:<hex>". Anything else, including
+# the empty digest of a release gh cannot read, does not match: a file that
+# could not be checked is not a checked one.
+#
+# Arguments:
+#   $1  The asset's digest as gh reports it, e.g. sha256:02ad...
+#   $2  The local file's sha256 hex.
+#
+# Returns:
+#   0 when they match, 1 otherwise.
+cwm_digest_matches() {
+    local digest="$1"
+    local local_sum="$2"
+
+    case "$digest" in
+        sha256:?*) ;;
+        *) return 1 ;;
+    esac
+
+    [ -n "$local_sum" ] && [ "${digest#sha256:}" = "$local_sum" ]
+}
