@@ -169,7 +169,7 @@ if [[ "$NEW_ID" =~ ^[0-9]+$ ]]; then
     echo ""
     echo "Set this in cwm-build.config.json:"
     echo "  \"ars\": { \"updateStreamId\": $NEW_ID, ... }"
-elif echo "$RESPONSE" | grep -q '"code":[[:space:]]*404'; then
+elif grep -q '"code":[[:space:]]*404' <<< "$RESPONSE"; then
     PUBLISHED_LABEL="Yes"
     if [ "$PUBLISHED" = "0" ]; then
         PUBLISHED_LABEL="No"

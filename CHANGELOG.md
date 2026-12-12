@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **`cwm-article` and `cwm-ars-create-stream` no longer misread a match as a miss.**
+  - **The problem:** three checks piped `echo "$VAR"` into `grep -q` under `set -o pipefail`: `cwm-article`'s two `[ERROR]` checks on 1Password's output, and `cwm-ars-create-stream`'s 404 check on the API's answer. `grep -q` stops reading at the first match, so `echo` can be killed by SIGPIPE while it is still writing, and the pipeline then fails although the text matched. With a 300 KB input whose first line matched, the old check returned 141. shellcheck 0.12.0 reports these lines as SC2337, so CI's shellcheck step would also fail on them once its runner updates.
+  - **The fix:** each check reads a here-string, `grep -q PATTERN <<< "$VAR"`, so there is no pipe to break. What it matches is unchanged.
+
 ## [1.54.2] - 2026-12-11
 
 ### Fixed
