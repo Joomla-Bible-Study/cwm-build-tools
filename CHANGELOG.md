@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.54.2] - 2026-12-11
+
 ### Fixed
 
 - **`cwm-baseline` no longer trusts a file just because it has the baseline's name.**
