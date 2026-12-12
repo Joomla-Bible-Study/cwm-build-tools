@@ -44,7 +44,9 @@ WHAT IT DOES
   at or above the configured floor, preferring stable releases and falling
   back to pre-releases only when no stable one qualifies.
 
-  Already-downloaded baselines are left alone, so re-running is cheap.
+  An already-downloaded baseline is reused only when its sha256 matches the
+  release asset's, so re-running stays cheap. Any other file with that name,
+  such as a local build of the same version, is replaced with the release's.
 
 PREREQUISITES
   - cwm-build.config.json with github.owner, github.repo and build.outputGlob
@@ -72,7 +74,8 @@ CONFIGURATION
                                not install at all.
 
 EXIT CODE
-  0  a baseline is present in the output directory
+  0  the release's own baseline is in the output directory: just downloaded,
+     or an existing file whose sha256 matches the release asset's
   1  an error: bad config, gh missing or failing (including an auth failure,
      which is deliberately NOT reported as 3), asset not on the release
   3  no usable baseline exists — the first release of a project, or every
@@ -222,14 +225,39 @@ OUT="${DIST}/${ASSET}"
 
 mkdir -p "$DIST"
 
-if [ -f "$OUT" ]; then
-    echo "Already present: ${OUT}"
-    exit 0
+if ! command -v gh > /dev/null 2>&1; then
+    if [ -f "$OUT" ]; then
+        echo "Error: gh CLI not found — needed to check ${OUT} against release ${TAG}." >&2
+        echo "       A file with the baseline's name need not be the release: a gate that" >&2
+        echo "       runs before the bump builds the new code under that name." >&2
+    else
+        echo "Error: gh CLI not found — needed to download the ${TAG} release asset." >&2
+    fi
+
+    exit 1
 fi
 
-if ! command -v gh > /dev/null 2>&1; then
-    echo "Error: gh CLI not found — needed to download the ${TAG} release asset." >&2
-    exit 1
+# A file with the baseline's name is reused only when it is the release's own
+# asset. A gate that runs before the bump builds the new code under the last
+# release's version, so trusting the name made the upgrade test install the new
+# build over itself, and pass (#218).
+if [ -f "$OUT" ]; then
+    # `|| true`: a release gh cannot read gives no digest, which is handled
+    # below as "cannot check", not as a reason for set -e to end the script.
+    DIGEST="$(gh release view "$TAG" --repo "$REPO" --json assets \
+        --jq ".assets[] | select(.name == \"${ASSET}\") | .digest // empty" 2>/dev/null || true)"
+    LOCAL_SUM="$(cwm_file_sha256 "$OUT" || true)"
+
+    if cwm_digest_matches "$DIGEST" "$LOCAL_SUM"; then
+        echo "Already present, and it matches the ${TAG} asset's sha256: ${OUT}"
+        exit 0
+    fi
+
+    if [ -n "$DIGEST" ]; then
+        echo "Replacing ${OUT}: it does not match the ${TAG} asset's sha256, so it is not the release (a local build of the same version?)."
+    else
+        echo "Replacing ${OUT}: release ${TAG} gives no sha256 to check it against."
+    fi
 fi
 
 echo "Downloading ${ASSET} from release ${TAG}..."

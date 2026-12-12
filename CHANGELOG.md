@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **`cwm-baseline` no longer trusts a file just because it has the baseline's name.**
+  - **The problem:** it reported "Already present" for any existing `build/dist/<asset>-<version>.zip`. A gate that runs before the version bump labels its new build with the last released version, so the gate's own clean-install phase wrote that file first, and the upgrade phase installed the new build over itself and passed. LivingWord 5.8.2's gate log shows "Already present: build/dist/pkg_livingword-5.8.1.zip", then "install 5.8.1 over 5.8.1" (#218).
+  - **The fix:** an existing file is reused only when its sha256 matches the release asset's digest, read with `gh release view <tag> --json assets`. Otherwise it is replaced with a fresh download, and the run says why. A release with no digest gets a fresh download too.
+  - **Without `gh`:** an existing file is now an error rather than trusted, since it can't be checked.
+
 ## [1.54.1] - 2026-12-11
 
 ### Fixed

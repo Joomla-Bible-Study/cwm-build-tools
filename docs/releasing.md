@@ -110,6 +110,13 @@ released zip carries the old `install.sql`, without the newer migrations, so
 installing the new build over it genuinely exercises the `ADD COLUMN` /
 `CREATE TABLE` update SQL.
 
+A file already in the output directory under the baseline's name is reused
+only when its sha256 matches the release asset's digest. Otherwise it is
+replaced with the release's own file, and the run says which. The name alone
+proves nothing: a gate that runs before the bump builds the new code under the
+last release's version, and an upgrade test that trusted the name installed
+the new build over itself, and passed (#218).
+
 !!! note "Exit 3 means *not applicable*, and the caller decides"
     A project's first release has nothing to upgrade from, and neither does one
     whose every candidate sits below `baseline.minimum`. That is not a failure.

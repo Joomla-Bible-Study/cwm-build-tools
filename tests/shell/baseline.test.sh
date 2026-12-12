@@ -139,12 +139,15 @@ cat > "${WORK}/bin/gh" <<'STUB'
 case "$1 $2" in
     "release list")
         printf 'v1.3.0-beta1\ttrue\nv1.2.0\tfalse\nv1.1.0\tfalse\nv0.9.0\tfalse\n' ;;
+    "release view")
+        # The digest the release reports for its asset, when a test set one.
+        cat digest 2>/dev/null ;;
     "release download")
         for a in "$@"; do
             case "$prev" in --dir) d="$a" ;; --pattern) p="$a" ;; esac
             prev="$a"
         done
-        mkdir -p "$d"; echo stub-zip > "$d/$p" ;;
+        mkdir -p "$d"; echo stub-zip > "$d/$p"; echo "$p" >> downloads.log ;;
 esac
 STUB
 chmod +x "${WORK}/bin/gh"
@@ -176,8 +179,38 @@ else
     echo "  FAIL: the resolved baseline is downloaded into the output directory"
 fi
 
-assert_contains "$(run_baseline)" "Already present" \
-    "a second run does not re-download"
+# --- An existing file is reused only when it is the release asset (#218) -------
+# A gate that runs before the bump builds the new code under the last release's
+# version. Trusting the file name made the upgrade test install the new build
+# over itself, and pass.
+STUB_SUM="90f94382f8490d9bf4fb3d7c248aec0e1991f2e1aa5c3de3cb9727d91da677fe" # sha256 of "stub-zip\n"
+BASEZIP="${WORK}/build/dist/pkg_smoke-1.2.0.zip"
+
+assert_equals "$STUB_SUM" "$(cwm_file_sha256 "$BASEZIP")" "cwm_file_sha256 gives a file's sha256"
+
+cwm_digest_matches "sha256:${STUB_SUM}" "$STUB_SUM"
+assert_equals "0" "$?" "a sha256 digest equal to the file's matches"
+cwm_digest_matches "" "$STUB_SUM"
+assert_equals "1" "$?" "no digest is not a match: unchecked is not checked"
+cwm_digest_matches "$STUB_SUM" "$STUB_SUM"
+assert_equals "1" "$?" "a digest without its sha256: prefix is not a match"
+
+printf 'sha256:%s\n' "$STUB_SUM" > "${WORK}/digest"
+: > "${WORK}/downloads.log"
+assert_contains "$(run_baseline)" "Already present, and it matches the v1.2.0 asset's sha256" \
+    "a file matching the release asset's sha256 is reused"
+assert_equals "" "$(cat "${WORK}/downloads.log")" "and nothing is downloaded"
+
+printf 'local-build\n' > "$BASEZIP"
+assert_contains "$(run_baseline)" "does not match the v1.2.0 asset's sha256" \
+    "a local build under the baseline's name is reported"
+assert_equals "stub-zip" "$(cat "$BASEZIP")" "and replaced with the release asset"
+
+rm -f "${WORK}/digest"
+printf 'local-build\n' > "$BASEZIP"
+assert_contains "$(run_baseline)" "gives no sha256 to check it against" \
+    "a release with no digest to check against is not taken on trust"
+assert_equals "stub-zip" "$(cat "$BASEZIP")" "the file is downloaded again instead"
 
 # Exit 3, not 1: no usable baseline is a status the caller interprets.
 run_baseline --target 0.5.0 --print > /dev/null
